@@ -257,7 +257,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def import_competition(payload: CompetitionImportPayload) -> dict[str, Any]:
         """Parse a competition web page into form fields. Nothing is saved."""
         try:
-            return import_competition_from_url(payload.url)
+            return import_competition_from_url(payload.url, settings.timezone)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

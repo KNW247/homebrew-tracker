@@ -40,7 +40,7 @@ docker compose up -d --build
 
 ## Importing a Competition
 
-In **+ Competition**, paste the competition's web address and choose **Import**. The form is filled in for review and nothing is saved until you choose **Save Competition**. This works best with BCOE&M sites. Other pages are read on a best-effort basis. Addresses on private networks are refused.
+In **+ Competition**, paste the competition's web address and choose **Import**. The form is filled in for review and nothing is saved until you choose **Save Competition**. This works best with BCOE&M and Beer Awards Platform (beerawardsplatform.com) sites. Other pages are read on a best-effort basis. Addresses on private networks are refused.
 
 API: `POST /api/competitions/import` with `{"url": "https://..."}`
 

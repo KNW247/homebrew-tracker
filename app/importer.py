@@ -1,4 +1,4 @@
-"""Auto-import competition metadata from homebrew competition web pages (e.g., BCOE&M)."""
+"""Auto-import competition metadata from homebrew competition web pages (BCOE&M, BAP, others)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,16 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MAX_HTML_BYTES = 2 * 1024 * 1024
 REQUEST_TIMEOUT_SEC = 12
+DEFAULT_TIMEZONE = "America/Los_Angeles"
+
+BAP_HOSTS = ("beerawardsplatform.com", "www.beerawardsplatform.com")
+BAP_API_URL = "https://beerawardsplatform.com/api/loadCompetitionInfo"
+# First path segments on beerawardsplatform.com that are app pages, not competitions.
+_BAP_RESERVED_PATHS = {"signin", "signup", "login", "register", "account", "profile", "admin", "api", "assets"}
 
 _MONTH_NAMES = (
     "January|February|March|April|May|June|July|August|September|October|November|December|"
@@ -70,6 +77,11 @@ def validate_public_http_url(raw_url: str) -> str:
 
 def fetch_competition_html(raw_url: str) -> tuple[str, str]:
     """Fetch HTML from a public competition URL safely, returning (final_url, html_text)."""
+    return _fetch_text(raw_url, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", ("html", "xml", "text"))
+
+
+def _fetch_text(raw_url: str, accept: str, allowed_types: tuple[str, ...]) -> tuple[str, str]:
+    """Fetch a public URL safely, returning (final_url, body_text)."""
     url = validate_public_http_url(raw_url)
     opener = urllib.request.build_opener(SafeRedirectHandler())
     req = urllib.request.Request(
@@ -79,7 +91,7 @@ def fetch_competition_html(raw_url: str) -> tuple[str, str]:
                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                 "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             ),
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept": accept,
             "Accept-Language": "en-US,en;q=0.9",
         },
     )
@@ -88,8 +100,8 @@ def fetch_competition_html(raw_url: str) -> tuple[str, str]:
             final_url = resp.geturl()
             validate_public_http_url(final_url)
             content_type = (resp.headers.get("Content-Type") or "").lower()
-            if content_type and "html" not in content_type and "xml" not in content_type and "text" not in content_type:
-                raise ValueError(f"URL returned non-HTML content ({content_type}).")
+            if content_type and not any(t in content_type for t in allowed_types):
+                raise ValueError(f"URL returned unexpected content ({content_type}).")
             data = resp.read(MAX_HTML_BYTES + 1)
             if len(data) > MAX_HTML_BYTES:
                 raise ValueError("Competition page is too large to parse.")
@@ -187,6 +199,28 @@ def _extract_date_near_keyword(
     return None
 
 
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+_BOTTLE_COUNT_RE = re.compile(
+    r"\b(\d{1,2}|one|two|three|four|five|six)\b(?:\s*\(\d{1,2}\))?"  # "two (2)"
+    r"(?![\s.-]*(?:oz|ounce|ml|fl\b|cl\b|l\b|liter|litre))"  # not a bottle size like "12 oz"
+    r"(?:[\s,.-]+(?!bottles?\b|entr)[\w.'()/-]+){0,6}?[\s,.-]+bottles?\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_bottle_count(plain_text: str) -> int | None:
+    """Find how many bottles make up one entry, e.g. 'Each entry requires two (2) 12 oz. bottles'."""
+    for match in _BOTTLE_COUNT_RE.finditer(plain_text):
+        nearby = plain_text[max(0, match.start() - 120) : match.end() + 60].lower()
+        if "entr" not in nearby:
+            continue
+        token = match.group(1).lower()
+        count = _NUMBER_WORDS.get(token) or (int(token) if token.isdigit() else 0)
+        if 1 <= count <= 6:
+            return count
+    return None
+
+
 def parse_competition_html(raw_html: str, source_url: str) -> dict[str, Any]:
     """Extract competition fields from BCOE&M or general homebrew competition HTML."""
     plain_text = _clean_text(raw_html)
@@ -267,6 +301,10 @@ def parse_competition_html(raw_html: str, source_url: str) -> dict[str, Any]:
     if fee_match:
         note_parts.append(f"Fee: {fee_match.group(1).strip()}")
 
+    bottle_count = _extract_bottle_count(plain_text)
+    if bottle_count:
+        note_parts.append(f"Bottles per entry: {bottle_count}")
+
     ship_open = _extract_js_var_date(raw_html, "shipping_open")
     if mail_deadline:
         window = f"{ship_open} to {mail_deadline}" if ship_open else mail_deadline
@@ -297,10 +335,145 @@ def parse_competition_html(raw_html: str, source_url: str) -> dict[str, Any]:
     }
 
 
-def import_competition_from_url(raw_url: str) -> dict[str, Any]:
+def bap_competition_key(raw_url: str) -> str | None:
+    """Return the competition key for a Beer Awards Platform URL, or None for other sites."""
+    url = raw_url.strip()
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.IGNORECASE):
+        url = f"https://{url}"
+    parsed = urllib.parse.urlparse(url)
+    if (parsed.hostname or "").lower() not in BAP_HOSTS:
+        return None
+    segments = [seg for seg in parsed.path.split("/") if seg]
+    if not segments or segments[0].lower() in _BAP_RESERVED_PATHS:
+        raise ValueError("That Beer Awards Platform address doesn't point to a competition page.")
+    key = urllib.parse.unquote(segments[0])
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", key):
+        raise ValueError("That Beer Awards Platform address doesn't point to a competition page.")
+    return key
+
+
+def _resolve_zone(tz_name: str | None) -> ZoneInfo | None:
+    try:
+        return ZoneInfo((tz_name or DEFAULT_TIMEZONE).strip().lstrip(":") or DEFAULT_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def _bap_local_date(value: Any, zone: ZoneInfo | None) -> str:
+    """Convert a BAP UTC timestamp (e.g. 2027-01-30T05:00:00.000Z) to a local calendar date."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return _parse_date_token(text[:10]) or ""
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(zone) if zone else moment.astimezone()
+    return moment.date().isoformat()
+
+
+def _bap_window(start: str, end: str) -> str:
+    if start and end and start != end:
+        return f"{start} to {end}"
+    return end or start
+
+
+def parse_bap_competition(data: dict[str, Any], source_url: str, tz_name: str | None = None) -> dict[str, Any]:
+    """Map a Beer Awards Platform loadCompetitionInfo response to competition fields.
+
+    BAP stores times as UTC instants; dates are converted to the tracker's time zone so a
+    deadline like 9 PM Pacific doesn't land on the next day.
+    """
+    comp = data.get("competition") if isinstance(data.get("competition"), dict) else data
+    if not isinstance(comp, dict):
+        comp = {}
+    zone = _resolve_zone(tz_name)
+
+    name = str(comp.get("name") or "").strip()
+
+    place = [str(comp.get(k) or "").strip() for k in ("city", "state")]
+    country = str(comp.get("country") or "").strip()
+    if country and country.lower() not in ("us", "usa"):
+        place.append(country.upper() if len(country) <= 3 else country)
+    location = ", ".join(p for p in place if p)
+
+    reg_open = _bap_local_date(comp.get("submissionStart"), zone)
+    reg_close = _bap_local_date(comp.get("submissionEnd"), zone)
+    drop_open = _bap_local_date(comp.get("dropOffStart"), zone)
+    drop_close = _bap_local_date(comp.get("dropOffEnd"), zone)
+    judge_start = _bap_local_date(comp.get("judgingStart"), zone)
+    judge_end = _bap_local_date(comp.get("judgingEnd"), zone)
+
+    # BAP has a single "drop-off/mail-in" window, so it is both the mail and drop-off deadline.
+    shipping_deadline = drop_close or reg_close
+
+    note_parts: list[str] = []
+    prices = comp.get("prices") if isinstance(comp.get("prices"), list) else []
+    price = next((p for p in prices if isinstance(p, dict) and p.get("default")), None) or (
+        prices[0] if prices and isinstance(prices[0], dict) else None
+    )
+    if price and str(price.get("registrationPrice") or "").strip():
+        amount = str(price["registrationPrice"]).strip()
+        currency = str(price.get("currency") or "").strip().upper()
+        fee = f"${amount}" if currency in ("", "USD") else f"{amount} {currency}"
+        note_parts.append(f"Fee: {fee} per entry")
+    if reg_open or reg_close:
+        note_parts.append(f"Registration window: {_bap_window(reg_open, reg_close)}")
+    if drop_open or drop_close:
+        note_parts.append(f"Drop-off/mail-in window: {_bap_window(drop_open, drop_close)}")
+    if judge_start or judge_end:
+        note_parts.append(f"Judging: {_bap_window(judge_start, judge_end)}")
+    if str(comp.get("numberOfBottles") or "").strip():
+        note_parts.append(f"Bottles per entry: {str(comp['numberOfBottles']).strip()}")
+    if str(comp.get("maxEntriesPerParticipant") or "").strip():
+        note_parts.append(f"Max entries per entrant: {str(comp['maxEntriesPerParticipant']).strip()}")
+    if str(comp.get("contactEmail") or "").strip():
+        note_parts.append(f"Contact: {str(comp['contactEmail']).strip()}")
+
+    return {
+        "name": name,
+        "organizer": "",
+        "location": location,
+        "website_url": source_url,
+        "shipping_deadline": shipping_deadline,
+        "mail_deadline": drop_close,
+        "dropoff_deadline": drop_close,
+        "judging_date": judge_start,
+        "delivery_method": "mail",
+        "notes": "\n".join(note_parts),
+        "source_type": "BAP",
+    }
+
+
+def import_bap_competition(competition_key: str, page_url: str, tz_name: str | None = None) -> dict[str, Any]:
+    """Load a competition from the Beer Awards Platform JSON API (its pages are rendered by JavaScript)."""
+    api_url = f"{BAP_API_URL}?{urllib.parse.urlencode({'competitionKey': competition_key})}"
+    try:
+        _, body = _fetch_text(api_url, "application/json", ("json",))
+    except ValueError as exc:
+        if "HTTP 404" in str(exc):
+            raise ValueError("Beer Awards Platform has no competition at that address.") from exc
+        raise
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Beer Awards Platform sent a response that couldn't be read.") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Beer Awards Platform sent a response that couldn't be read.")
+    return parse_bap_competition(data, page_url, tz_name)
+
+
+def import_competition_from_url(raw_url: str, tz_name: str | None = None) -> dict[str, Any]:
     """Fetch and parse competition metadata from a public URL."""
-    final_url, raw_html = fetch_competition_html(raw_url)
-    parsed = parse_competition_html(raw_html, final_url)
+    bap_key = bap_competition_key(raw_url)
+    if bap_key:
+        parsed = import_bap_competition(bap_key, f"https://beerawardsplatform.com/{bap_key}", tz_name)
+    else:
+        final_url, raw_html = fetch_competition_html(raw_url)
+        parsed = parse_competition_html(raw_html, final_url)
     if not parsed["name"] and not parsed["shipping_deadline"] and not parsed["judging_date"]:
         raise ValueError("Could not detect competition details on that page.")
     return parsed
