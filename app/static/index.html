@@ -305,131 +305,132 @@
   <!-- Hidden quick upload input -->
   <input id="quickSheetInput" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple class="hidden" />
 
-  <!-- BJCP 2021 Beer Style Guidelines, categories 1-34. The label shows each style's category. -->
+  <!-- BJCP 2021 Beer Style Guidelines, categories 1-34. No label attribute: Firefox shows and
+       filters datalist options by label only, which would hide the style names. -->
   <datalist id="bjcpStylesList">
-    <option value="1A - American Light Lager" label="1. Standard American Beer"></option>
-    <option value="1B - American Lager" label="1. Standard American Beer"></option>
-    <option value="1C - Cream Ale" label="1. Standard American Beer"></option>
-    <option value="1D - American Wheat Beer" label="1. Standard American Beer"></option>
-    <option value="2A - International Pale Lager" label="2. International Lager"></option>
-    <option value="2B - International Amber Lager" label="2. International Lager"></option>
-    <option value="2C - International Dark Lager" label="2. International Lager"></option>
-    <option value="3A - Czech Pale Lager" label="3. Czech Lager"></option>
-    <option value="3B - Czech Premium Pale Lager" label="3. Czech Lager"></option>
-    <option value="3C - Czech Amber Lager" label="3. Czech Lager"></option>
-    <option value="3D - Czech Dark Lager" label="3. Czech Lager"></option>
-    <option value="4A - Munich Helles" label="4. Pale Malty European Lager"></option>
-    <option value="4B - Festbier" label="4. Pale Malty European Lager"></option>
-    <option value="4C - Helles Bock" label="4. Pale Malty European Lager"></option>
-    <option value="5A - German Leichtbier" label="5. Pale Bitter European Beer"></option>
-    <option value="5B - Kölsch" label="5. Pale Bitter European Beer"></option>
-    <option value="5C - German Helles Exportbier" label="5. Pale Bitter European Beer"></option>
-    <option value="5D - German Pils" label="5. Pale Bitter European Beer"></option>
-    <option value="6A - Märzen" label="6. Amber Malty European Lager"></option>
-    <option value="6B - Rauchbier" label="6. Amber Malty European Lager"></option>
-    <option value="6C - Dunkles Bock" label="6. Amber Malty European Lager"></option>
-    <option value="7A - Vienna Lager" label="7. Amber Bitter European Beer"></option>
-    <option value="7B - Altbier" label="7. Amber Bitter European Beer"></option>
-    <option value="8A - Munich Dunkel" label="8. Dark European Lager"></option>
-    <option value="8B - Schwarzbier" label="8. Dark European Lager"></option>
-    <option value="9A - Doppelbock" label="9. Strong European Beer"></option>
-    <option value="9B - Eisbock" label="9. Strong European Beer"></option>
-    <option value="9C - Baltic Porter" label="9. Strong European Beer"></option>
-    <option value="10A - Weissbier" label="10. German Wheat Beer"></option>
-    <option value="10B - Dunkles Weissbier" label="10. German Wheat Beer"></option>
-    <option value="10C - Weizenbock" label="10. German Wheat Beer"></option>
-    <option value="11A - Ordinary Bitter" label="11. British Bitter"></option>
-    <option value="11B - Best Bitter" label="11. British Bitter"></option>
-    <option value="11C - Strong Bitter" label="11. British Bitter"></option>
-    <option value="12A - British Golden Ale" label="12. Pale Commonwealth Beer"></option>
-    <option value="12B - Australian Sparkling Ale" label="12. Pale Commonwealth Beer"></option>
-    <option value="12C - English IPA" label="12. Pale Commonwealth Beer"></option>
-    <option value="13A - Dark Mild" label="13. Brown British Beer"></option>
-    <option value="13B - British Brown Ale" label="13. Brown British Beer"></option>
-    <option value="13C - English Porter" label="13. Brown British Beer"></option>
-    <option value="14A - Scottish Light" label="14. Scottish Ale"></option>
-    <option value="14B - Scottish Heavy" label="14. Scottish Ale"></option>
-    <option value="14C - Scottish Export" label="14. Scottish Ale"></option>
-    <option value="15A - Irish Red Ale" label="15. Irish Beer"></option>
-    <option value="15B - Irish Stout" label="15. Irish Beer"></option>
-    <option value="15C - Irish Extra Stout" label="15. Irish Beer"></option>
-    <option value="16A - Sweet Stout" label="16. Dark British Beer"></option>
-    <option value="16B - Oatmeal Stout" label="16. Dark British Beer"></option>
-    <option value="16C - Tropical Stout" label="16. Dark British Beer"></option>
-    <option value="16D - Foreign Extra Stout" label="16. Dark British Beer"></option>
-    <option value="17A - British Strong Ale" label="17. Strong British Ale"></option>
-    <option value="17B - Old Ale" label="17. Strong British Ale"></option>
-    <option value="17C - Wee Heavy" label="17. Strong British Ale"></option>
-    <option value="17D - English Barley Wine" label="17. Strong British Ale"></option>
-    <option value="18A - Blonde Ale" label="18. Pale American Ale"></option>
-    <option value="18B - American Pale Ale" label="18. Pale American Ale"></option>
-    <option value="19A - American Amber Ale" label="19. Amber and Brown American Beer"></option>
-    <option value="19B - California Common" label="19. Amber and Brown American Beer"></option>
-    <option value="19C - American Brown Ale" label="19. Amber and Brown American Beer"></option>
-    <option value="20A - American Porter" label="20. American Porter and Stout"></option>
-    <option value="20B - American Stout" label="20. American Porter and Stout"></option>
-    <option value="20C - Imperial Stout" label="20. American Porter and Stout"></option>
-    <option value="21A - American IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: Belgian IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: Black IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: Brown IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: Red IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: Rye IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: White IPA" label="21. IPA"></option>
-    <option value="21B - Specialty IPA: Brut IPA" label="21. IPA"></option>
-    <option value="21C - Hazy IPA" label="21. IPA"></option>
-    <option value="22A - Double IPA" label="22. Strong American Ale"></option>
-    <option value="22B - American Strong Ale" label="22. Strong American Ale"></option>
-    <option value="22C - American Barleywine" label="22. Strong American Ale"></option>
-    <option value="22D - Wheatwine" label="22. Strong American Ale"></option>
-    <option value="23A - Berliner Weisse" label="23. European Sour Ale"></option>
-    <option value="23B - Flanders Red Ale" label="23. European Sour Ale"></option>
-    <option value="23C - Oud Bruin" label="23. European Sour Ale"></option>
-    <option value="23D - Lambic" label="23. European Sour Ale"></option>
-    <option value="23E - Gueuze" label="23. European Sour Ale"></option>
-    <option value="23F - Fruit Lambic" label="23. European Sour Ale"></option>
-    <option value="23G - Gose" label="23. European Sour Ale"></option>
-    <option value="24A - Witbier" label="24. Belgian Ale"></option>
-    <option value="24B - Belgian Pale Ale" label="24. Belgian Ale"></option>
-    <option value="24C - Bière de Garde" label="24. Belgian Ale"></option>
-    <option value="25A - Belgian Blond Ale" label="25. Strong Belgian Ale"></option>
-    <option value="25B - Saison" label="25. Strong Belgian Ale"></option>
-    <option value="25C - Belgian Golden Strong Ale" label="25. Strong Belgian Ale"></option>
-    <option value="26A - Belgian Single" label="26. Monastic Ale"></option>
-    <option value="26B - Belgian Dubbel" label="26. Monastic Ale"></option>
-    <option value="26C - Belgian Tripel" label="26. Monastic Ale"></option>
-    <option value="26D - Belgian Dark Strong Ale" label="26. Monastic Ale"></option>
-    <option value="27 - Historical Beer: Kellerbier" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Kentucky Common" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Lichtenhainer" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: London Brown Ale" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Piwo Grodziskie" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Pre-Prohibition Lager" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Pre-Prohibition Porter" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Roggenbier" label="27. Historical Beer"></option>
-    <option value="27 - Historical Beer: Sahti" label="27. Historical Beer"></option>
-    <option value="28A - Brett Beer" label="28. American Wild Ale"></option>
-    <option value="28B - Mixed-Fermentation Sour Beer" label="28. American Wild Ale"></option>
-    <option value="28C - Wild Specialty Beer" label="28. American Wild Ale"></option>
-    <option value="28D - Straight Sour Beer" label="28. American Wild Ale"></option>
-    <option value="29A - Fruit Beer" label="29. Fruit Beer"></option>
-    <option value="29B - Fruit and Spice Beer" label="29. Fruit Beer"></option>
-    <option value="29C - Specialty Fruit Beer" label="29. Fruit Beer"></option>
-    <option value="29D - Grape Ale" label="29. Fruit Beer"></option>
-    <option value="30A - Spice, Herb, or Vegetable Beer" label="30. Spiced Beer"></option>
-    <option value="30B - Autumn Seasonal Beer" label="30. Spiced Beer"></option>
-    <option value="30C - Winter Seasonal Beer" label="30. Spiced Beer"></option>
-    <option value="30D - Specialty Spice Beer" label="30. Spiced Beer"></option>
-    <option value="31A - Alternative Grain Beer" label="31. Alternative Fermentables Beer"></option>
-    <option value="31B - Alternative Sugar Beer" label="31. Alternative Fermentables Beer"></option>
-    <option value="32A - Classic Style Smoked Beer" label="32. Smoked Beer"></option>
-    <option value="32B - Specialty Smoked Beer" label="32. Smoked Beer"></option>
-    <option value="33A - Wood-Aged Beer" label="33. Wood Beer"></option>
-    <option value="33B - Specialty Wood-Aged Beer" label="33. Wood Beer"></option>
-    <option value="34A - Commercial Specialty Beer" label="34. Specialty Beer"></option>
-    <option value="34B - Mixed-Style Beer" label="34. Specialty Beer"></option>
-    <option value="34C - Experimental Beer" label="34. Specialty Beer"></option>
+    <option value="1A - American Light Lager"></option>
+    <option value="1B - American Lager"></option>
+    <option value="1C - Cream Ale"></option>
+    <option value="1D - American Wheat Beer"></option>
+    <option value="2A - International Pale Lager"></option>
+    <option value="2B - International Amber Lager"></option>
+    <option value="2C - International Dark Lager"></option>
+    <option value="3A - Czech Pale Lager"></option>
+    <option value="3B - Czech Premium Pale Lager"></option>
+    <option value="3C - Czech Amber Lager"></option>
+    <option value="3D - Czech Dark Lager"></option>
+    <option value="4A - Munich Helles"></option>
+    <option value="4B - Festbier"></option>
+    <option value="4C - Helles Bock"></option>
+    <option value="5A - German Leichtbier"></option>
+    <option value="5B - Kölsch"></option>
+    <option value="5C - German Helles Exportbier"></option>
+    <option value="5D - German Pils"></option>
+    <option value="6A - Märzen"></option>
+    <option value="6B - Rauchbier"></option>
+    <option value="6C - Dunkles Bock"></option>
+    <option value="7A - Vienna Lager"></option>
+    <option value="7B - Altbier"></option>
+    <option value="8A - Munich Dunkel"></option>
+    <option value="8B - Schwarzbier"></option>
+    <option value="9A - Doppelbock"></option>
+    <option value="9B - Eisbock"></option>
+    <option value="9C - Baltic Porter"></option>
+    <option value="10A - Weissbier"></option>
+    <option value="10B - Dunkles Weissbier"></option>
+    <option value="10C - Weizenbock"></option>
+    <option value="11A - Ordinary Bitter"></option>
+    <option value="11B - Best Bitter"></option>
+    <option value="11C - Strong Bitter"></option>
+    <option value="12A - British Golden Ale"></option>
+    <option value="12B - Australian Sparkling Ale"></option>
+    <option value="12C - English IPA"></option>
+    <option value="13A - Dark Mild"></option>
+    <option value="13B - British Brown Ale"></option>
+    <option value="13C - English Porter"></option>
+    <option value="14A - Scottish Light"></option>
+    <option value="14B - Scottish Heavy"></option>
+    <option value="14C - Scottish Export"></option>
+    <option value="15A - Irish Red Ale"></option>
+    <option value="15B - Irish Stout"></option>
+    <option value="15C - Irish Extra Stout"></option>
+    <option value="16A - Sweet Stout"></option>
+    <option value="16B - Oatmeal Stout"></option>
+    <option value="16C - Tropical Stout"></option>
+    <option value="16D - Foreign Extra Stout"></option>
+    <option value="17A - British Strong Ale"></option>
+    <option value="17B - Old Ale"></option>
+    <option value="17C - Wee Heavy"></option>
+    <option value="17D - English Barley Wine"></option>
+    <option value="18A - Blonde Ale"></option>
+    <option value="18B - American Pale Ale"></option>
+    <option value="19A - American Amber Ale"></option>
+    <option value="19B - California Common"></option>
+    <option value="19C - American Brown Ale"></option>
+    <option value="20A - American Porter"></option>
+    <option value="20B - American Stout"></option>
+    <option value="20C - Imperial Stout"></option>
+    <option value="21A - American IPA"></option>
+    <option value="21B - Specialty IPA"></option>
+    <option value="21B - Specialty IPA: Belgian IPA"></option>
+    <option value="21B - Specialty IPA: Black IPA"></option>
+    <option value="21B - Specialty IPA: Brown IPA"></option>
+    <option value="21B - Specialty IPA: Red IPA"></option>
+    <option value="21B - Specialty IPA: Rye IPA"></option>
+    <option value="21B - Specialty IPA: White IPA"></option>
+    <option value="21B - Specialty IPA: Brut IPA"></option>
+    <option value="21C - Hazy IPA"></option>
+    <option value="22A - Double IPA"></option>
+    <option value="22B - American Strong Ale"></option>
+    <option value="22C - American Barleywine"></option>
+    <option value="22D - Wheatwine"></option>
+    <option value="23A - Berliner Weisse"></option>
+    <option value="23B - Flanders Red Ale"></option>
+    <option value="23C - Oud Bruin"></option>
+    <option value="23D - Lambic"></option>
+    <option value="23E - Gueuze"></option>
+    <option value="23F - Fruit Lambic"></option>
+    <option value="23G - Gose"></option>
+    <option value="24A - Witbier"></option>
+    <option value="24B - Belgian Pale Ale"></option>
+    <option value="24C - Bière de Garde"></option>
+    <option value="25A - Belgian Blond Ale"></option>
+    <option value="25B - Saison"></option>
+    <option value="25C - Belgian Golden Strong Ale"></option>
+    <option value="26A - Belgian Single"></option>
+    <option value="26B - Belgian Dubbel"></option>
+    <option value="26C - Belgian Tripel"></option>
+    <option value="26D - Belgian Dark Strong Ale"></option>
+    <option value="27 - Historical Beer: Kellerbier"></option>
+    <option value="27 - Historical Beer: Kentucky Common"></option>
+    <option value="27 - Historical Beer: Lichtenhainer"></option>
+    <option value="27 - Historical Beer: London Brown Ale"></option>
+    <option value="27 - Historical Beer: Piwo Grodziskie"></option>
+    <option value="27 - Historical Beer: Pre-Prohibition Lager"></option>
+    <option value="27 - Historical Beer: Pre-Prohibition Porter"></option>
+    <option value="27 - Historical Beer: Roggenbier"></option>
+    <option value="27 - Historical Beer: Sahti"></option>
+    <option value="28A - Brett Beer"></option>
+    <option value="28B - Mixed-Fermentation Sour Beer"></option>
+    <option value="28C - Wild Specialty Beer"></option>
+    <option value="28D - Straight Sour Beer"></option>
+    <option value="29A - Fruit Beer"></option>
+    <option value="29B - Fruit and Spice Beer"></option>
+    <option value="29C - Specialty Fruit Beer"></option>
+    <option value="29D - Grape Ale"></option>
+    <option value="30A - Spice, Herb, or Vegetable Beer"></option>
+    <option value="30B - Autumn Seasonal Beer"></option>
+    <option value="30C - Winter Seasonal Beer"></option>
+    <option value="30D - Specialty Spice Beer"></option>
+    <option value="31A - Alternative Grain Beer"></option>
+    <option value="31B - Alternative Sugar Beer"></option>
+    <option value="32A - Classic Style Smoked Beer"></option>
+    <option value="32B - Specialty Smoked Beer"></option>
+    <option value="33A - Wood-Aged Beer"></option>
+    <option value="33B - Specialty Wood-Aged Beer"></option>
+    <option value="34A - Commercial Specialty Beer"></option>
+    <option value="34B - Mixed-Style Beer"></option>
+    <option value="34C - Experimental Beer"></option>
   </datalist>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>

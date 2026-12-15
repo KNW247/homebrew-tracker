@@ -89,6 +89,13 @@ class TestApi(unittest.TestCase):
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["shipping_deadline"], "2026-12-01")
 
+    def test_page_and_assets_are_revalidated(self) -> None:
+        for path in ("/", "/static/index.html", "/static/app.js"):
+            res = self.client.get(path)
+            self.assertEqual(res.status_code, 200, path)
+            self.assertEqual(res.headers["cache-control"], "no-cache", path)
+        self.assertEqual(self.client.get("/api/health").headers["cache-control"], "no-store")
+
 
 if __name__ == "__main__":
     unittest.main()

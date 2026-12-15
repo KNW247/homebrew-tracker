@@ -218,6 +218,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        else:
+            # Revalidate the page and its assets each load so a redeploy shows up at once.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     @application.get("/", response_class=HTMLResponse)
