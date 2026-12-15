@@ -18,8 +18,8 @@ Fast, lightweight web application for tracking homebrew beer competitions, prep/
 
 On the Docker host (`/srv/homebrew-tracker`):
 
-- `./data:/app/data` — SQLite database (`homebrew.db` + WAL/SHM files)
-- `./uploads:/app/uploads` — uploaded score sheets (PDF, PNG, JPG)
+- `/srv/homebrew-tracker/data:/app/data` — SQLite database (`homebrew.db`)
+- `/srv/homebrew-tracker/uploads:/app/uploads` — uploaded score sheets (PDF, PNG, JPG)
 
 ## Configuration
 
