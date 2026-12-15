@@ -458,6 +458,25 @@ def delete_entry(conn: sqlite3.Connection, entry_id: int) -> tuple[bool, list[st
     return cur.rowcount > 0, stored_files
 
 
+def delete_competition_entries(conn: sqlite3.Connection, comp_id: int) -> tuple[int, list[str]]:
+    """Delete every entry in a competition (and their score sheets). Beers stay saved.
+
+    Returns the number of entries deleted and the stored filenames to unlink.
+    """
+    rows = conn.execute(
+        """
+        SELECT s.stored_filename
+        FROM score_sheets s
+        JOIN entries e ON e.id = s.entry_id
+        WHERE e.competition_id = ?
+        """,
+        (comp_id,),
+    ).fetchall()
+    stored_files = [r["stored_filename"] for r in rows]
+    cur = conn.execute("DELETE FROM entries WHERE competition_id = ?", (comp_id,))
+    return cur.rowcount, stored_files
+
+
 def fetch_all_score_sheets(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT * FROM score_sheets ORDER BY uploaded_at DESC, id DESC"
