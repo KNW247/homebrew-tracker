@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homebrew Competition Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🍺</div>
+        <div>
+          <h1>Homebrew Competition Tracker</h1>
+          <p class="subtitle">Prep schedules, entries, scores &amp; score sheets <span id="todayMeta"></span></p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnAddCompetition" class="btn btn-primary" type="button">+ Competition</button>
+        <button id="btnAddEntry" class="btn btn-secondary" type="button">+ Entry</button>
+        <button id="btnBackup" class="btn btn-ghost" type="button">Export / Backup</button>
+        <button id="btnTheme" class="btn btn-ghost btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
+      </div>
+    </header>
+
+    <section id="reminderBanner" class="reminder-banner hidden" aria-live="polite"></section>
+
+    <section class="summary-grid" aria-label="Summary statistics">
+      <article class="stat-card">
+        <div class="stat-label">Competitions</div>
+        <div id="statCompsTotal" class="stat-value">0</div>
+        <div id="statCompsDetail" class="stat-sub">No active competitions</div>
+      </article>
+      <article class="stat-card">
+        <div class="stat-label">Total Entries</div>
+        <div id="statEntriesTotal" class="stat-value">0</div>
+        <div id="statEntriesDetail" class="stat-sub">0 judged · 0 sheets</div>
+      </article>
+      <article class="stat-card">
+        <div class="stat-label">Average Score</div>
+        <div id="statAvgScore" class="stat-value">—</div>
+        <div id="statScoreDetail" class="stat-sub">No scored entries yet</div>
+      </article>
+      <article class="stat-card">
+        <div class="stat-label">Medals &amp; Awards</div>
+        <div id="statAwardsTotal" class="stat-value">0</div>
+        <div id="statAwardsDetail" class="stat-sub">No awards recorded</div>
+      </article>
+    </section>
+
+    <section class="toolbar">
+      <div class="view-tabs" role="tablist" aria-label="View mode">
+        <button id="tabCompetitions" class="tab-btn active" role="tab" aria-selected="true" type="button">Competitions</button>
+        <button id="tabEntries" class="tab-btn" role="tab" aria-selected="false" type="button">All Entries</button>
+      </div>
+
+      <div class="filters">
+        <input id="filterSearch" class="input search-input" type="search" placeholder="Search competitions, beers, BJCP styles, notes..." aria-label="Search" />
+        <select id="filterCompStatus" class="input" aria-label="Filter by competition status">
+          <option value="">All Comp Statuses</option>
+          <option value="Overdue">Overdue</option>
+          <option value="Pack & Ship">Pack &amp; Ship</option>
+          <option value="Prep Soon">Prep Soon</option>
+          <option value="Upcoming">Upcoming</option>
+          <option value="Shipped">Shipped</option>
+          <option value="Judged">Judged</option>
+        </select>
+        <select id="filterEntryStatus" class="input" aria-label="Filter by entry status">
+          <option value="">All Entry Statuses</option>
+          <option value="Planned">Planned</option>
+          <option value="Brewing">Brewing</option>
+          <option value="Conditioning">Conditioning</option>
+          <option value="Packaged">Packaged</option>
+          <option value="Shipped">Shipped</option>
+          <option value="Judged">Judged</option>
+        </select>
+        <select id="filterAward" class="input" aria-label="Filter by award">
+          <option value="">All Awards</option>
+          <option value="__ANY__">Any Medal / Award</option>
+          <option value="BOS">BOS</option>
+          <option value="1st">1st Place</option>
+          <option value="2nd">2nd Place</option>
+          <option value="3rd">3rd Place</option>
+          <option value="HM">Honorable Mention (HM)</option>
+          <option value="None">No Award</option>
+        </select>
+        <select id="sortBy" class="input" aria-label="Sort items">
+          <option value="deadline_asc">Deadline (Soonest)</option>
+          <option value="deadline_desc">Deadline (Latest)</option>
+          <option value="score_desc">Score (Highest)</option>
+          <option value="name_asc">Name (A–Z)</option>
+        </select>
+        <button id="btnClearFilters" class="btn btn-ghost hidden" type="button">Clear</button>
+      </div>
+    </section>
+
+    <main id="mainContent" class="main-content"></main>
+  </div>
+
+  <!-- Competition Modal -->
+  <div id="compModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="compModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="compModalTitle">Add Competition</h2>
+        <button class="btn-close" data-close-modal="compModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="compForm" class="modal-body">
+        <input type="hidden" id="compId" />
+        <div class="form-grid">
+          <label class="field span-2">
+            <span>Competition Name *</span>
+            <input id="compName" class="input" type="text" required maxlength="200" placeholder="e.g. Cascadia Brewers Cup" />
+          </label>
+          <label class="field">
+            <span>Organizer / Club</span>
+            <input id="compOrganizer" class="input" type="text" maxlength="200" placeholder="e.g. Puget Sound Brewers" />
+          </label>
+          <label class="field">
+            <span>Location / Drop-off</span>
+            <input id="compLocation" class="input" type="text" maxlength="200" placeholder="e.g. Seattle, WA" />
+          </label>
+          <label class="field span-2">
+            <span>Website URL</span>
+            <input id="compWebsite" class="input" type="url" maxlength="500" placeholder="https://..." />
+          </label>
+          <label class="field">
+            <span>Shipping / Drop-off Deadline *</span>
+            <input id="compShipDeadline" class="input" type="date" required />
+          </label>
+          <label class="field">
+            <span>Judging Date</span>
+            <input id="compJudgingDate" class="input" type="date" />
+          </label>
+          <label class="field">
+            <span>Prep / Brew Lead Time (days before shipping)</span>
+            <input id="compPrepDays" class="input" type="number" min="0" max="365" value="28" required />
+          </label>
+          <label class="field">
+            <span>Pack &amp; Ship Lead Time (days before shipping)</span>
+            <input id="compShipDays" class="input" type="number" min="0" max="365" value="5" required />
+          </label>
+          <div id="compSchedulePreview" class="schedule-preview span-2"></div>
+          <label class="field span-2">
+            <span>Status Mode</span>
+            <select id="compManualStatus" class="input">
+              <option value="auto">Auto (calculated from dates &amp; entry statuses)</option>
+              <option value="shipped">Marked Shipped</option>
+              <option value="judged">Marked Judged</option>
+            </select>
+          </label>
+          <label class="field span-2">
+            <span>Competition Notes</span>
+            <textarea id="compNotes" class="input" rows="3" maxlength="4000" placeholder="Bottle count, labels, shipping address, fee details..."></textarea>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="compModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Competition</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Entry Modal -->
+  <div id="entryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h2 id="entryModalTitle">Add Beer Entry</h2>
+        <button class="btn-close" data-close-modal="entryModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="entryForm" class="modal-body">
+        <input type="hidden" id="entryId" />
+        <div class="form-grid">
+          <label class="field span-2">
+            <span>Competition *</span>
+            <select id="entryCompetition" class="input" required></select>
+          </label>
+          <label class="field">
+            <span>Beer Name *</span>
+            <input id="entryBeerName" class="input" type="text" required maxlength="200" placeholder="e.g. Cedar Creek Pilsner" />
+          </label>
+          <label class="field">
+            <span>BJCP Style</span>
+            <input id="entryStyle" class="input" type="text" list="bjcpStylesList" maxlength="150" placeholder="e.g. 5D - German Pils" />
+          </label>
+          <label class="field">
+            <span>Entry Status</span>
+            <select id="entryStatus" class="input">
+              <option value="Planned">Planned</option>
+              <option value="Brewing">Brewing</option>
+              <option value="Conditioning">Conditioning</option>
+              <option value="Packaged">Packaged</option>
+              <option value="Shipped">Shipped</option>
+              <option value="Judged">Judged</option>
+            </select>
+          </label>
+          <div class="form-split">
+            <label class="field">
+              <span>Score (0–50)</span>
+              <input id="entryScore" class="input" type="number" min="0" max="50" step="0.5" placeholder="—" />
+            </label>
+            <label class="field">
+              <span>Placement / Award</span>
+              <select id="entryAward" class="input">
+                <option value="None">None</option>
+                <option value="1st">1st Place</option>
+                <option value="2nd">2nd Place</option>
+                <option value="3rd">3rd Place</option>
+                <option value="HM">Honorable Mention (HM)</option>
+                <option value="BOS">Best of Show (BOS)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field span-2">
+            <span>Batch / Recipe Notes</span>
+            <textarea id="entryBatchNotes" class="input" rows="2" maxlength="4000" placeholder="Batch #, OG/FG, ABV, yeast, hop bill..."></textarea>
+          </label>
+          <label class="field span-2">
+            <span>Judge Notes / Feedback</span>
+            <textarea id="entryJudgeNotes" class="input" rows="3" maxlength="4000" placeholder="Summary of judge comments, flaws, strengths..."></textarea>
+          </label>
+          <div class="field span-2">
+            <span>Score Sheets (PDF, PNG, JPG — max <span id="maxUploadLabel">15</span> MB each)</span>
+            <div class="upload-box">
+              <input id="entrySheetFiles" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple />
+              <div id="entryExistingSheets" class="sheet-list"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="entryModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Entry</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Score Sheet Preview Modal -->
+  <div id="previewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h2 id="previewModalTitle">Score Sheet</h2>
+          <p id="previewModalMeta" class="subtitle"></p>
+        </div>
+        <div class="modal-header-actions">
+          <a id="previewDownloadLink" class="btn btn-secondary" href="#" download>Download</a>
+          <button id="previewDeleteBtn" class="btn btn-danger" type="button">Delete</button>
+          <button class="btn-close" data-close-modal="previewModal" type="button" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div id="previewBody" class="preview-body"></div>
+    </div>
+  </div>
+
+  <!-- Export & Backup Modal -->
+  <div id="backupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="backupModalTitle">Export &amp; Backup</h2>
+        <button class="btn-close" data-close-modal="backupModal" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body backup-options">
+        <a class="backup-card" href="/api/backup">
+          <div>
+            <strong>Full ZIP Backup (Recommended)</strong>
+            <p>Consistent SQLite database snapshot, JSON export, and all uploaded score sheets.</p>
+          </div>
+          <span class="btn btn-primary">Download .zip</span>
+        </a>
+        <a class="backup-card" href="/api/export/json">
+          <div>
+            <strong>JSON Data Export</strong>
+            <p>Complete competitions, entries, scores, awards, and sheet metadata.</p>
+          </div>
+          <span class="btn btn-secondary">Download .json</span>
+        </a>
+        <a class="backup-card" href="/api/export/csv">
+          <div>
+            <strong>Entries CSV Spreadsheet</strong>
+            <p>Flat table of all entries, styles, scores, awards, and judge notes.</p>
+          </div>
+          <span class="btn btn-secondary">Download .csv</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden quick upload input -->
+  <input id="quickSheetInput" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple class="hidden" />
+
+  <datalist id="bjcpStylesList">
+    <option value="1A - American Light Lager"></option>
+    <option value="1B - American Lager"></option>
+    <option value="2A - International Pale Lager"></option>
+    <option value="3A - Czech Pale Lager"></option>
+    <option value="3B - Czech Premium Pale Lager"></option>
+    <option value="4A - Munich Helles"></option>
+    <option value="4B - Festbier"></option>
+    <option value="5B - Kölsch"></option>
+    <option value="5D - German Pils"></option>
+    <option value="6A - Märzen"></option>
+    <option value="7A - Vienna Lager"></option>
+    <option value="8A - Munich Dunkel"></option>
+    <option value="8B - Schwarzbier"></option>
+    <option value="10A - Weissbier"></option>
+    <option value="11A - Ordinary Bitter"></option>
+    <option value="11C - Strong Bitter"></option>
+    <option value="12C - English IPA"></option>
+    <option value="13B - British Brown Ale"></option>
+    <option value="13C - English Porter"></option>
+    <option value="14A - Scottish Light"></option>
+    <option value="15A - Irish Red Ale"></option>
+    <option value="15B - Irish Stout"></option>
+    <option value="16A - Sweet Stout"></option>
+    <option value="16B - Oatmeal Stout"></option>
+    <option value="17D - English Barley Wine"></option>
+    <option value="18A - Blonde Ale"></option>
+    <option value="18B - American Pale Ale"></option>
+    <option value="19A - American Amber Ale"></option>
+    <option value="19C - American Brown Ale"></option>
+    <option value="20A - American Porter"></option>
+    <option value="20B - American Stout"></option>
+    <option value="20C - Imperial Stout"></option>
+    <option value="21A - American IPA"></option>
+    <option value="21B - Specialty IPA"></option>
+    <option value="21C - Hazy IPA"></option>
+    <option value="22A - Double IPA"></option>
+    <option value="24A - Witbier"></option>
+    <option value="24B - Belgian Pale Ale"></option>
+    <option value="25B - Saison"></option>
+    <option value="26A - Belgian Single"></option>
+    <option value="26B - Belgian Dubbel"></option>
+    <option value="26C - Belgian Tripel"></option>
+    <option value="26D - Belgian Dark Strong Ale"></option>
+    <option value="28A - Brett Beer"></option>
+    <option value="29A - Fruit Beer"></option>
+    <option value="30A - Spice, Herb, or Vegetable Beer"></option>
+    <option value="33A - Wood-Aged Beer"></option>
+  </datalist>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

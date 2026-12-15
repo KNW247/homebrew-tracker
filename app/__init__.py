@@ -1,0 +1,1 @@
+"""Homebrew Tracker application package."""

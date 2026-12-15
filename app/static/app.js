@@ -1,0 +1,994 @@
+(() => {
+  "use strict";
+
+  const state = {
+    today: "",
+    timezone: "",
+    maxUploadMb: 15,
+    competitions: [],
+    entries: [],
+    summary: null,
+    view: "competitions",
+    filters: {
+      search: "",
+      compStatus: "",
+      entryStatus: "",
+      award: "",
+      sortBy: "deadline_asc",
+    },
+    editingEntrySheets: [],
+    quickUploadEntryId: null,
+    previewSheetId: null,
+  };
+
+  const els = {
+    todayMeta: document.getElementById("todayMeta"),
+    reminderBanner: document.getElementById("reminderBanner"),
+    statCompsTotal: document.getElementById("statCompsTotal"),
+    statCompsDetail: document.getElementById("statCompsDetail"),
+    statEntriesTotal: document.getElementById("statEntriesTotal"),
+    statEntriesDetail: document.getElementById("statEntriesDetail"),
+    statAvgScore: document.getElementById("statAvgScore"),
+    statScoreDetail: document.getElementById("statScoreDetail"),
+    statAwardsTotal: document.getElementById("statAwardsTotal"),
+    statAwardsDetail: document.getElementById("statAwardsDetail"),
+    tabCompetitions: document.getElementById("tabCompetitions"),
+    tabEntries: document.getElementById("tabEntries"),
+    filterSearch: document.getElementById("filterSearch"),
+    filterCompStatus: document.getElementById("filterCompStatus"),
+    filterEntryStatus: document.getElementById("filterEntryStatus"),
+    filterAward: document.getElementById("filterAward"),
+    sortBy: document.getElementById("sortBy"),
+    btnClearFilters: document.getElementById("btnClearFilters"),
+    mainContent: document.getElementById("mainContent"),
+    compModal: document.getElementById("compModal"),
+    compModalTitle: document.getElementById("compModalTitle"),
+    compForm: document.getElementById("compForm"),
+    compId: document.getElementById("compId"),
+    compName: document.getElementById("compName"),
+    compOrganizer: document.getElementById("compOrganizer"),
+    compLocation: document.getElementById("compLocation"),
+    compWebsite: document.getElementById("compWebsite"),
+    compShipDeadline: document.getElementById("compShipDeadline"),
+    compJudgingDate: document.getElementById("compJudgingDate"),
+    compPrepDays: document.getElementById("compPrepDays"),
+    compShipDays: document.getElementById("compShipDays"),
+    compManualStatus: document.getElementById("compManualStatus"),
+    compNotes: document.getElementById("compNotes"),
+    compSchedulePreview: document.getElementById("compSchedulePreview"),
+    entryModal: document.getElementById("entryModal"),
+    entryModalTitle: document.getElementById("entryModalTitle"),
+    entryForm: document.getElementById("entryForm"),
+    entryId: document.getElementById("entryId"),
+    entryCompetition: document.getElementById("entryCompetition"),
+    entryBeerName: document.getElementById("entryBeerName"),
+    entryStyle: document.getElementById("entryStyle"),
+    entryStatus: document.getElementById("entryStatus"),
+    entryScore: document.getElementById("entryScore"),
+    entryAward: document.getElementById("entryAward"),
+    entryBatchNotes: document.getElementById("entryBatchNotes"),
+    entryJudgeNotes: document.getElementById("entryJudgeNotes"),
+    entrySheetFiles: document.getElementById("entrySheetFiles"),
+    entryExistingSheets: document.getElementById("entryExistingSheets"),
+    maxUploadLabel: document.getElementById("maxUploadLabel"),
+    previewModal: document.getElementById("previewModal"),
+    previewModalTitle: document.getElementById("previewModalTitle"),
+    previewModalMeta: document.getElementById("previewModalMeta"),
+    previewDownloadLink: document.getElementById("previewDownloadLink"),
+    previewDeleteBtn: document.getElementById("previewDeleteBtn"),
+    previewBody: document.getElementById("previewBody"),
+    backupModal: document.getElementById("backupModal"),
+    quickSheetInput: document.getElementById("quickSheetInput"),
+    toastContainer: document.getElementById("toastContainer"),
+  };
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function safeUrl(url) {
+    if (!url) return "";
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function formatDate(iso) {
+    if (!iso) return "—";
+    const [y, m, d] = iso.split("-").map(Number);
+    if (!y || !m || !d) return iso;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes && bytes !== 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function statusBadgeClass(status) {
+    const map = {
+      "Prep Soon": "badge-prep-soon",
+      "Pack & Ship": "badge-pack-ship",
+      Shipped: "badge-shipped",
+      Judged: "badge-judged",
+      Overdue: "badge-overdue",
+      Upcoming: "badge-upcoming",
+    };
+    return map[status] || "badge-upcoming";
+  }
+
+  function formatCountdown(comp) {
+    if (comp.status === "Judged") return "Judged";
+    if (comp.status === "Shipped") {
+      return comp.days_to_judging !== null
+        ? `Shipped · Judging in ${comp.days_to_judging}d`
+        : "Shipped";
+    }
+    const d = comp.days_remaining;
+    if (d < 0) return `${Math.abs(d)}d overdue`;
+    if (d === 0) return "Ship due today";
+    if (d === 1) return "1 day left to ship";
+    return `${d} days left to ship`;
+  }
+
+  function showToast(message, isError = false) {
+    const el = document.createElement("div");
+    el.className = `toast${isError ? " error" : ""}`;
+    el.textContent = message;
+    els.toastContainer.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 4000);
+  }
+
+  async function apiRequest(url, options = {}) {
+    const res = await fetch(url, options);
+    if (!res.ok) {
+      let detail = `Request failed (${res.status})`;
+      try {
+        const data = await res.json();
+        if (data && data.detail) {
+          detail = Array.isArray(data.detail)
+            ? data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
+            : String(data.detail);
+        }
+      } catch {
+        // fallback
+      }
+      throw new Error(detail);
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  function openModal(modalEl) {
+    modalEl.classList.remove("hidden");
+  }
+
+  function closeModal(modalEl) {
+    modalEl.classList.add("hidden");
+    if (modalEl === els.previewModal) {
+      els.previewBody.innerHTML = "";
+      state.previewSheetId = null;
+    }
+  }
+
+  async function loadDashboard() {
+    const data = await apiRequest("/api/dashboard");
+    state.today = data.today;
+    state.timezone = data.timezone;
+    state.maxUploadMb = data.max_upload_mb || 15;
+    state.competitions = data.competitions || [];
+    state.entries = data.entries || [];
+    state.summary = data.summary || {};
+    els.todayMeta.textContent = `· Today: ${formatDate(state.today)} (${state.timezone})`;
+    els.maxUploadLabel.textContent = String(state.maxUploadMb);
+    renderAll();
+  }
+
+  function renderSummary() {
+    const s = state.summary;
+    if (!s) return;
+    const cs = s.comp_status_counts || {};
+    els.statCompsTotal.textContent = String(s.total_competitions || 0);
+    const compParts = [];
+    if (cs["Overdue"]) compParts.push(`${cs["Overdue"]} overdue`);
+    if (cs["Pack & Ship"]) compParts.push(`${cs["Pack & Ship"]} pack & ship`);
+    if (cs["Prep Soon"]) compParts.push(`${cs["Prep Soon"]} prep soon`);
+    if (cs["Shipped"]) compParts.push(`${cs["Shipped"]} shipped`);
+    if (cs["Judged"]) compParts.push(`${cs["Judged"]} judged`);
+    els.statCompsDetail.textContent = compParts.length ? compParts.join(" · ") : "No active competitions";
+
+    els.statEntriesTotal.textContent = String(s.total_entries || 0);
+    const es = s.entry_status_counts || {};
+    els.statEntriesDetail.textContent = `${es["Judged"] || 0} judged · ${s.score_sheet_count || 0} score sheets`;
+
+    els.statAvgScore.textContent = s.average_score !== null && s.average_score !== undefined
+      ? `${Number(s.average_score).toFixed(1)} / 50`
+      : "—";
+    els.statScoreDetail.textContent = s.scored_entries
+      ? `${s.scored_entries} scored · Best: ${Number(s.highest_score).toFixed(1)}`
+      : "No scored entries yet";
+
+    els.statAwardsTotal.textContent = String(s.total_awards || 0);
+    const aw = s.award_counts || {};
+    const awParts = [];
+    for (const key of ["BOS", "1st", "2nd", "3rd", "HM"]) {
+      if (aw[key]) awParts.push(`${aw[key]} ${key}`);
+    }
+    els.statAwardsDetail.textContent = awParts.length ? awParts.join(" · ") : "No awards recorded";
+  }
+
+  function renderReminders() {
+    const urgent = state.competitions.filter((c) =>
+      ["Overdue", "Pack & Ship", "Prep Soon"].includes(c.status)
+    );
+    if (!urgent.length) {
+      els.reminderBanner.classList.add("hidden");
+      els.reminderBanner.innerHTML = "";
+      return;
+    }
+    els.reminderBanner.classList.remove("hidden");
+    els.reminderBanner.innerHTML = `
+      <div><strong>Action Reminders</strong></div>
+      <div class="reminder-items">
+        ${urgent
+          .map(
+            (c) => `
+          <button class="reminder-chip" type="button" data-filter-status="${escapeHtml(c.status)}">
+            <span class="badge ${statusBadgeClass(c.status)}">${escapeHtml(c.status)}</span>
+            <span>${escapeHtml(c.name)}</span>
+            <span class="muted-small">(${escapeHtml(formatCountdown(c))})</span>
+          </button>`
+          )
+          .join("")}
+      </div>
+    `;
+  }
+
+  function entryMatchesFilters(entry, compMap) {
+    const f = state.filters;
+    const comp = compMap.get(entry.competition_id);
+
+    if (f.compStatus && (!comp || comp.status !== f.compStatus)) return false;
+    if (f.entryStatus && entry.entry_status !== f.entryStatus) return false;
+    if (f.award === "__ANY__" && (!entry.award || entry.award === "None")) return false;
+    if (f.award && f.award !== "__ANY__" && entry.award !== f.award) return false;
+
+    if (f.search) {
+      const q = f.search.toLowerCase();
+      const hay = [
+        entry.beer_name,
+        entry.bjcp_style,
+        entry.batch_notes,
+        entry.judge_notes,
+        entry.competition_name,
+        comp ? comp.location : "",
+        comp ? comp.organizer : "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }
+
+  function compMatchesFilters(comp, filteredEntriesForComp) {
+    const f = state.filters;
+    if (f.compStatus && comp.status !== f.compStatus) return false;
+
+    const hasEntryFilters = Boolean(f.entryStatus || f.award);
+    if (hasEntryFilters && filteredEntriesForComp.length === 0) return false;
+
+    if (f.search) {
+      const q = f.search.toLowerCase();
+      const compHay = [comp.name, comp.organizer, comp.location, comp.notes].join(" ").toLowerCase();
+      if (!compHay.includes(q) && filteredEntriesForComp.length === 0) return false;
+    }
+    return true;
+  }
+
+  function sortCompetitions(list) {
+    const mode = state.filters.sortBy;
+    return [...list].sort((a, b) => {
+      if (mode === "deadline_desc") return b.shipping_deadline.localeCompare(a.shipping_deadline);
+      if (mode === "score_desc") return (b.avg_score ?? -1) - (a.avg_score ?? -1);
+      if (mode === "name_asc") return a.name.localeCompare(b.name);
+      return a.shipping_deadline.localeCompare(b.shipping_deadline);
+    });
+  }
+
+  function sortEntries(list) {
+    const mode = state.filters.sortBy;
+    return [...list].sort((a, b) => {
+      if (mode === "deadline_desc") {
+        return (b.competition_shipping_deadline || "").localeCompare(a.competition_shipping_deadline || "");
+      }
+      if (mode === "score_desc") return (b.score ?? -1) - (a.score ?? -1);
+      if (mode === "name_asc") return a.beer_name.localeCompare(b.beer_name);
+      return (a.competition_shipping_deadline || "").localeCompare(b.competition_shipping_deadline || "");
+    });
+  }
+
+  function renderScoreSheetChips(entry) {
+    const chips = (entry.score_sheets || [])
+      .map(
+        (s) => `
+        <span class="sheet-chip" title="${escapeHtml(s.original_filename)} (${formatBytes(s.size_bytes)})">
+          <button type="button" data-action="preview-sheet" data-sheet-id="${s.id}">📄 ${escapeHtml(s.original_filename)}</button>
+          <a href="${escapeHtml(s.download_url)}" download title="Download">⬇</a>
+          <button type="button" data-action="delete-sheet" data-sheet-id="${s.id}" title="Delete score sheet">×</button>
+        </span>`
+      )
+      .join("");
+    return `
+      <div class="sheet-chips">
+        ${chips}
+        <button class="btn btn-ghost btn-sm" type="button" data-action="quick-upload" data-entry-id="${entry.id}">+ Sheet</button>
+      </div>
+    `;
+  }
+
+  function renderEntryRow(entry, includeCompetition = false) {
+    const awardBadge =
+      entry.award && entry.award !== "None"
+        ? `<span class="badge badge-award-${escapeHtml(entry.award)}">${escapeHtml(entry.award)}</span>`
+        : `<span class="muted-small">—</span>`;
+    const scoreText =
+      entry.score !== null && entry.score !== undefined ? `${Number(entry.score).toFixed(1)} / 50` : "—";
+    const notesPreview = entry.judge_notes
+      ? `<div class="muted-small">${escapeHtml(entry.judge_notes.slice(0, 90))}${entry.judge_notes.length > 90 ? "…" : ""}</div>`
+      : "";
+    const batchPreview = entry.batch_notes
+      ? `<div class="muted-small">${escapeHtml(entry.batch_notes.slice(0, 70))}${entry.batch_notes.length > 70 ? "…" : ""}</div>`
+      : "";
+
+    return `
+      <tr>
+        ${
+          includeCompetition
+            ? `<td>
+                 <strong>${escapeHtml(entry.competition_name)}</strong>
+                 <div class="muted-small">${escapeHtml(formatDate(entry.competition_shipping_deadline))}</div>
+               </td>`
+            : ""
+        }
+        <td>
+          <div class="beer-name">${escapeHtml(entry.beer_name)}</div>
+          ${batchPreview}
+        </td>
+        <td>${escapeHtml(entry.bjcp_style) || '<span class="muted-small">—</span>'}</td>
+        <td><span class="badge badge-upcoming">${escapeHtml(entry.entry_status)}</span></td>
+        <td class="score-cell">${scoreText}${notesPreview}</td>
+        <td>${awardBadge}</td>
+        <td>${renderScoreSheetChips(entry)}</td>
+        <td>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-action="edit-entry" data-entry-id="${entry.id}">Edit</button>
+            <button class="btn btn-danger btn-sm" type="button" data-action="delete-entry" data-entry-id="${entry.id}">Del</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  function renderCompetitionsView(compMap) {
+    const entriesByComp = new Map();
+    for (const entry of state.entries) {
+      if (!entryMatchesFilters(entry, compMap)) continue;
+      if (!entriesByComp.has(entry.competition_id)) entriesByComp.set(entry.competition_id, []);
+      entriesByComp.get(entry.competition_id).push(entry);
+    }
+
+    const filteredComps = sortCompetitions(
+      state.competitions.filter((c) => compMatchesFilters(c, entriesByComp.get(c.id) || []))
+    );
+
+    if (!filteredComps.length) {
+      els.mainContent.innerHTML = `
+        <div class="empty-state">
+          <h3>No competitions match your view</h3>
+          <p>Add a new homebrew competition or clear active filters.</p>
+          <button class="btn btn-primary" type="button" id="emptyAddCompBtn">+ Add Competition</button>
+        </div>
+      `;
+      const btn = document.getElementById("emptyAddCompBtn");
+      if (btn) btn.addEventListener("click", () => openCompetitionModal());
+      return;
+    }
+
+    els.mainContent.innerHTML = filteredComps
+      .map((comp) => {
+        const compEntries = entriesByComp.get(comp.id) || [];
+        const link = safeUrl(comp.website_url);
+        const avgLabel = comp.avg_score !== null ? `Avg ${Number(comp.avg_score).toFixed(1)}/50` : "";
+        const metaItems = [
+          comp.organizer ? `<span>Org: ${escapeHtml(comp.organizer)}</span>` : "",
+          comp.location ? `<span>Location: ${escapeHtml(comp.location)}</span>` : "",
+          link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : "",
+          avgLabel ? `<span>${escapeHtml(avgLabel)}</span>` : "",
+        ]
+          .filter(Boolean)
+          .join("");
+
+        const statusButtons = `
+          ${
+            comp.manual_status !== "shipped" && comp.status !== "Shipped" && comp.status !== "Judged"
+              ? `<button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="shipped">Mark Shipped</button>`
+              : ""
+          }
+          ${
+            comp.manual_status !== "judged" && comp.status !== "Judged"
+              ? `<button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="judged">Mark Judged</button>`
+              : ""
+          }
+          ${
+            comp.manual_status !== "auto"
+              ? `<button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="auto">Auto Status</button>`
+              : ""
+          }
+        `;
+
+        const entriesHtml = compEntries.length
+          ? `
+            <div class="entries-table-wrap">
+              <table class="entries-table">
+                <thead>
+                  <tr>
+                    <th>Beer</th>
+                    <th>BJCP Style</th>
+                    <th>Status</th>
+                    <th>Score / Notes</th>
+                    <th>Award</th>
+                    <th>Score Sheets</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${compEntries.map((e) => renderEntryRow(e, false)).join("")}
+                </tbody>
+              </table>
+            </div>`
+          : `
+            <div class="empty-inline">
+              <span>No matching entries yet for this competition.</span>
+              <button class="btn btn-secondary btn-sm" type="button" data-action="add-entry-for-comp" data-comp-id="${comp.id}">+ Add Beer Entry</button>
+            </div>`;
+
+        return `
+          <article class="comp-card">
+            <div class="comp-header">
+              <div>
+                <div class="comp-title-row">
+                  <h2 class="comp-title">${escapeHtml(comp.name)}</h2>
+                  <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(comp.status)}</span>
+                  <span class="muted-small">${escapeHtml(formatCountdown(comp))}</span>
+                </div>
+                ${metaItems ? `<div class="comp-meta">${metaItems}</div>` : ""}
+              </div>
+              <div class="comp-actions">
+                ${statusButtons}
+                <button class="btn btn-secondary btn-sm" type="button" data-action="add-entry-for-comp" data-comp-id="${comp.id}">+ Entry</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-action="edit-comp" data-comp-id="${comp.id}">Edit</button>
+                <button class="btn btn-danger btn-sm" type="button" data-action="delete-comp" data-comp-id="${comp.id}">Delete</button>
+              </div>
+            </div>
+            <div class="comp-dates-bar">
+              <div class="date-pill">
+                <strong>Prep / Brew (${comp.prep_lead_days}d lead)</strong>
+                <span>${escapeHtml(formatDate(comp.prep_date))}</span>
+              </div>
+              <div class="date-pill">
+                <strong>Pack &amp; Ship (${comp.ship_lead_days}d lead)</strong>
+                <span>${escapeHtml(formatDate(comp.target_ship_date))}</span>
+              </div>
+              <div class="date-pill">
+                <strong>Shipping Deadline</strong>
+                <span>${escapeHtml(formatDate(comp.shipping_deadline))}</span>
+              </div>
+              <div class="date-pill">
+                <strong>Judging Date</strong>
+                <span>${escapeHtml(formatDate(comp.judging_date))}</span>
+              </div>
+            </div>
+            ${comp.notes ? `<div class="comp-notes">${escapeHtml(comp.notes)}</div>` : ""}
+            ${entriesHtml}
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  function renderEntriesView(compMap) {
+    const filtered = sortEntries(state.entries.filter((e) => entryMatchesFilters(e, compMap)));
+    if (!filtered.length) {
+      els.mainContent.innerHTML = `
+        <div class="empty-state">
+          <h3>No entries match your filters</h3>
+          <p>Add a beer entry linked to a competition or adjust filters.</p>
+        </div>
+      `;
+      return;
+    }
+
+    els.mainContent.innerHTML = `
+      <div class="comp-card">
+        <div class="entries-table-wrap">
+          <table class="entries-table">
+            <thead>
+              <tr>
+                <th>Competition</th>
+                <th>Beer</th>
+                <th>BJCP Style</th>
+                <th>Status</th>
+                <th>Score / Notes</th>
+                <th>Award</th>
+                <th>Score Sheets</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.map((e) => renderEntryRow(e, true)).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAll() {
+    renderSummary();
+    renderReminders();
+
+    const hasFilters = Boolean(
+      state.filters.search || state.filters.compStatus || state.filters.entryStatus || state.filters.award
+    );
+    els.btnClearFilters.classList.toggle("hidden", !hasFilters);
+
+    const compMap = new Map(state.competitions.map((c) => [c.id, c]));
+    if (state.view === "competitions") {
+      renderCompetitionsView(compMap);
+    } else {
+      renderEntriesView(compMap);
+    }
+  }
+
+  function updateSchedulePreview() {
+    const deadline = els.compShipDeadline.value;
+    const prepDays = Number(els.compPrepDays.value || 0);
+    const shipDays = Number(els.compShipDays.value || 0);
+    if (!deadline) {
+      els.compSchedulePreview.textContent = "Choose a shipping deadline to preview prep & ship dates.";
+      return;
+    }
+    const [y, m, d] = deadline.split("-").map(Number);
+    const baseMs = Date.UTC(y, m - 1, d);
+    const prepIso = new Date(baseMs - prepDays * 86400000).toISOString().slice(0, 10);
+    const shipIso = new Date(baseMs - shipDays * 86400000).toISOString().slice(0, 10);
+    els.compSchedulePreview.innerHTML = `
+      <span><strong>Prep Date:</strong> ${escapeHtml(formatDate(prepIso))}</span>
+      <span><strong>Target Ship Date:</strong> ${escapeHtml(formatDate(shipIso))}</span>
+      <span><strong>Deadline:</strong> ${escapeHtml(formatDate(deadline))}</span>
+    `;
+  }
+
+  function openCompetitionModal(comp = null) {
+    els.compForm.reset();
+    if (comp) {
+      els.compModalTitle.textContent = "Edit Competition";
+      els.compId.value = String(comp.id);
+      els.compName.value = comp.name;
+      els.compOrganizer.value = comp.organizer || "";
+      els.compLocation.value = comp.location || "";
+      els.compWebsite.value = comp.website_url || "";
+      els.compShipDeadline.value = comp.shipping_deadline;
+      els.compJudgingDate.value = comp.judging_date || "";
+      els.compPrepDays.value = String(comp.prep_lead_days);
+      els.compShipDays.value = String(comp.ship_lead_days);
+      els.compManualStatus.value = comp.manual_status || "auto";
+      els.compNotes.value = comp.notes || "";
+    } else {
+      els.compModalTitle.textContent = "Add Competition";
+      els.compId.value = "";
+      els.compPrepDays.value = "28";
+      els.compShipDays.value = "5";
+      els.compManualStatus.value = "auto";
+    }
+    updateSchedulePreview();
+    openModal(els.compModal);
+  }
+
+  function renderModalExistingSheets() {
+    if (!state.editingEntrySheets.length) {
+      els.entryExistingSheets.innerHTML = `<span class="muted-small">No score sheets attached yet.</span>`;
+      return;
+    }
+    els.entryExistingSheets.innerHTML = state.editingEntrySheets
+      .map(
+        (s) => `
+        <div class="sheet-row">
+          <span>📄 ${escapeHtml(s.original_filename)} <span class="muted-small">(${formatBytes(s.size_bytes)})</span></span>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-action="preview-sheet" data-sheet-id="${s.id}">View</button>
+            <a class="btn btn-ghost btn-sm" href="${escapeHtml(s.download_url)}" download>Download</a>
+            <button class="btn btn-danger btn-sm" type="button" data-action="delete-sheet" data-sheet-id="${s.id}">Delete</button>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+
+  function openEntryModal(entry = null, defaultCompId = null) {
+    if (!state.competitions.length) {
+      showToast("Add a competition first before creating an entry.", true);
+      openCompetitionModal();
+      return;
+    }
+    els.entryForm.reset();
+    els.entrySheetFiles.value = "";
+    els.entryCompetition.innerHTML = state.competitions
+      .map(
+        (c) =>
+          `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(formatDate(c.shipping_deadline))})</option>`
+      )
+      .join("");
+
+    if (entry) {
+      els.entryModalTitle.textContent = "Edit Beer Entry";
+      els.entryId.value = String(entry.id);
+      els.entryCompetition.value = String(entry.competition_id);
+      els.entryBeerName.value = entry.beer_name;
+      els.entryStyle.value = entry.bjcp_style || "";
+      els.entryStatus.value = entry.entry_status || "Planned";
+      els.entryScore.value = entry.score !== null && entry.score !== undefined ? String(entry.score) : "";
+      els.entryAward.value = entry.award || "None";
+      els.entryBatchNotes.value = entry.batch_notes || "";
+      els.entryJudgeNotes.value = entry.judge_notes || "";
+      state.editingEntrySheets = [...(entry.score_sheets || [])];
+    } else {
+      els.entryModalTitle.textContent = "Add Beer Entry";
+      els.entryId.value = "";
+      if (defaultCompId) els.entryCompetition.value = String(defaultCompId);
+      els.entryStatus.value = "Planned";
+      els.entryAward.value = "None";
+      state.editingEntrySheets = [];
+    }
+    renderModalExistingSheets();
+    openModal(els.entryModal);
+  }
+
+  async function uploadFilesToEntry(entryId, fileList) {
+    if (!fileList || !fileList.length) return;
+    const formData = new FormData();
+    for (const file of fileList) {
+      formData.append("files", file);
+    }
+    return apiRequest(`/api/entries/${entryId}/score-sheets`, {
+      method: "POST",
+      body: formData,
+    });
+  }
+
+  function findSheetById(sheetId) {
+    for (const entry of state.entries) {
+      for (const sheet of entry.score_sheets || []) {
+        if (Number(sheet.id) === Number(sheetId)) return sheet;
+      }
+    }
+    return null;
+  }
+
+  function openPreviewModal(sheetId) {
+    const sheet = findSheetById(sheetId);
+    if (!sheet) return;
+    state.previewSheetId = sheet.id;
+    els.previewModalTitle.textContent = sheet.original_filename;
+    els.previewModalMeta.textContent = `${sheet.mime_type} · ${formatBytes(sheet.size_bytes)}`;
+    els.previewDownloadLink.href = sheet.download_url;
+    els.previewBody.innerHTML = "";
+
+    if (sheet.mime_type === "application/pdf") {
+      const iframe = document.createElement("iframe");
+      iframe.src = sheet.view_url;
+      iframe.title = sheet.original_filename;
+      els.previewBody.appendChild(iframe);
+    } else {
+      const img = document.createElement("img");
+      img.src = sheet.view_url;
+      img.alt = sheet.original_filename;
+      els.previewBody.appendChild(img);
+    }
+    openModal(els.previewModal);
+  }
+
+  async function handleDeleteSheet(sheetId) {
+    if (!window.confirm("Delete this score sheet permanently?")) return;
+    await apiRequest(`/api/score-sheets/${sheetId}`, { method: "DELETE" });
+    state.editingEntrySheets = state.editingEntrySheets.filter((s) => Number(s.id) !== Number(sheetId));
+    renderModalExistingSheets();
+    if (Number(state.previewSheetId) === Number(sheetId)) {
+      closeModal(els.previewModal);
+    }
+    await loadDashboard();
+    showToast("Score sheet deleted.");
+  }
+
+  function bindEvents() {
+    // Theme init & toggle
+    const savedTheme = localStorage.getItem("hb_theme") || "dark";
+    if (savedTheme === "light") document.documentElement.setAttribute("data-theme", "light");
+    document.getElementById("btnTheme").addEventListener("click", () => {
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
+      if (isLight) {
+        document.documentElement.removeAttribute("data-theme");
+        localStorage.setItem("hb_theme", "dark");
+      } else {
+        document.documentElement.setAttribute("data-theme", "light");
+        localStorage.setItem("hb_theme", "light");
+      }
+    });
+
+    document.getElementById("btnAddCompetition").addEventListener("click", () => openCompetitionModal());
+    document.getElementById("btnAddEntry").addEventListener("click", () => openEntryModal());
+    document.getElementById("btnBackup").addEventListener("click", () => openModal(els.backupModal));
+
+    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        closeModal(document.getElementById(btn.getAttribute("data-close-modal")));
+      });
+    });
+
+    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) closeModal(backdrop);
+      });
+    });
+
+    els.tabCompetitions.addEventListener("click", () => {
+      state.view = "competitions";
+      els.tabCompetitions.classList.add("active");
+      els.tabEntries.classList.remove("active");
+      renderAll();
+    });
+
+    els.tabEntries.addEventListener("click", () => {
+      state.view = "entries";
+      els.tabEntries.classList.add("active");
+      els.tabCompetitions.classList.remove("active");
+      renderAll();
+    });
+
+    els.filterSearch.addEventListener("input", (e) => {
+      state.filters.search = e.target.value.trim();
+      renderAll();
+    });
+    els.filterCompStatus.addEventListener("change", (e) => {
+      state.filters.compStatus = e.target.value;
+      renderAll();
+    });
+    els.filterEntryStatus.addEventListener("change", (e) => {
+      state.filters.entryStatus = e.target.value;
+      renderAll();
+    });
+    els.filterAward.addEventListener("change", (e) => {
+      state.filters.award = e.target.value;
+      renderAll();
+    });
+    els.sortBy.addEventListener("change", (e) => {
+      state.filters.sortBy = e.target.value;
+      renderAll();
+    });
+    els.btnClearFilters.addEventListener("click", () => {
+      state.filters.search = "";
+      state.filters.compStatus = "";
+      state.filters.entryStatus = "";
+      state.filters.award = "";
+      els.filterSearch.value = "";
+      els.filterCompStatus.value = "";
+      els.filterEntryStatus.value = "";
+      els.filterAward.value = "";
+      renderAll();
+    });
+
+    els.reminderBanner.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-filter-status]");
+      if (!chip) return;
+      state.filters.compStatus = chip.getAttribute("data-filter-status");
+      els.filterCompStatus.value = state.filters.compStatus;
+      state.view = "competitions";
+      els.tabCompetitions.classList.add("active");
+      els.tabEntries.classList.remove("active");
+      renderAll();
+    });
+
+    [els.compShipDeadline, els.compPrepDays, els.compShipDays].forEach((input) => {
+      input.addEventListener("input", updateSchedulePreview);
+    });
+
+    els.compForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = els.compId.value;
+      const payload = {
+        name: els.compName.value,
+        organizer: els.compOrganizer.value,
+        location: els.compLocation.value,
+        website_url: els.compWebsite.value,
+        shipping_deadline: els.compShipDeadline.value,
+        judging_date: els.compJudgingDate.value,
+        prep_lead_days: Number(els.compPrepDays.value),
+        ship_lead_days: Number(els.compShipDays.value),
+        manual_status: els.compManualStatus.value,
+        notes: els.compNotes.value,
+      };
+      try {
+        if (id) {
+          await apiRequest(`/api/competitions/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          showToast("Competition updated.");
+        } else {
+          await apiRequest("/api/competitions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          showToast("Competition added.");
+        }
+        closeModal(els.compModal);
+        await loadDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    els.entryForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = els.entryId.value;
+      const payload = {
+        competition_id: Number(els.entryCompetition.value),
+        beer_name: els.entryBeerName.value,
+        bjcp_style: els.entryStyle.value,
+        entry_status: els.entryStatus.value,
+        score: els.entryScore.value === "" ? null : Number(els.entryScore.value),
+        award: els.entryAward.value,
+        batch_notes: els.entryBatchNotes.value,
+        judge_notes: els.entryJudgeNotes.value,
+      };
+      try {
+        let savedEntry;
+        if (id) {
+          savedEntry = await apiRequest(`/api/entries/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+        } else {
+          savedEntry = await apiRequest("/api/entries", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+        }
+        if (els.entrySheetFiles.files.length) {
+          await uploadFilesToEntry(savedEntry.id, els.entrySheetFiles.files);
+        }
+        closeModal(els.entryModal);
+        await loadDashboard();
+        showToast(id ? "Entry updated." : "Entry added.");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    els.entryExistingSheets.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const action = btn.getAttribute("data-action");
+      const sheetId = btn.getAttribute("data-sheet-id");
+      if (action === "preview-sheet") openPreviewModal(sheetId);
+      if (action === "delete-sheet") {
+        try {
+          await handleDeleteSheet(sheetId);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      }
+    });
+
+    els.previewDeleteBtn.addEventListener("click", async () => {
+      if (!state.previewSheetId) return;
+      try {
+        await handleDeleteSheet(state.previewSheetId);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    els.quickSheetInput.addEventListener("change", async () => {
+      const entryId = state.quickUploadEntryId;
+      const files = els.quickSheetInput.files;
+      if (!entryId || !files || !files.length) return;
+      try {
+        await uploadFilesToEntry(entryId, files);
+        await loadDashboard();
+        showToast("Score sheet uploaded.");
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        els.quickSheetInput.value = "";
+        state.quickUploadEntryId = null;
+      }
+    });
+
+    els.mainContent.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const action = btn.getAttribute("data-action");
+      const compId = Number(btn.getAttribute("data-comp-id"));
+      const entryId = Number(btn.getAttribute("data-entry-id"));
+      const sheetId = Number(btn.getAttribute("data-sheet-id"));
+
+      try {
+        if (action === "edit-comp") {
+          const comp = state.competitions.find((c) => c.id === compId);
+          if (comp) openCompetitionModal(comp);
+        } else if (action === "delete-comp") {
+          if (!window.confirm("Delete this competition and all linked entries & score sheets?")) return;
+          await apiRequest(`/api/competitions/${compId}`, { method: "DELETE" });
+          await loadDashboard();
+          showToast("Competition deleted.");
+        } else if (action === "set-comp-status") {
+          const status = btn.getAttribute("data-status");
+          await apiRequest(`/api/competitions/${compId}/status`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ manual_status: status }),
+          });
+          await loadDashboard();
+          showToast("Competition status updated.");
+        } else if (action === "add-entry-for-comp") {
+          openEntryModal(null, compId);
+        } else if (action === "edit-entry") {
+          const entry = state.entries.find((en) => en.id === entryId);
+          if (entry) openEntryModal(entry);
+        } else if (action === "delete-entry") {
+          if (!window.confirm("Delete this entry and its attached score sheets?")) return;
+          await apiRequest(`/api/entries/${entryId}`, { method: "DELETE" });
+          await loadDashboard();
+          showToast("Entry deleted.");
+        } else if (action === "quick-upload") {
+          state.quickUploadEntryId = entryId;
+          els.quickSheetInput.click();
+        } else if (action === "preview-sheet") {
+          openPreviewModal(sheetId);
+        } else if (action === "delete-sheet") {
+          await handleDeleteSheet(sheetId);
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  bindEvents();
+  loadDashboard().catch((err) => showToast(err.message, true));
+})();

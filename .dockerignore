@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+data/
+uploads/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+tests/
+README.md
+LICENSE

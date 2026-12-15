@@ -1,0 +1,165 @@
+"""Unit tests for date calculations, status badges, validation, and SQLite persistence."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from app import db
+from app.logic import compute_competition_fields, compute_summary, validate_and_detect_upload
+
+
+class TestLogicAndDb(unittest.TestCase):
+    def test_status_badge_transitions(self) -> None:
+        base_comp = {
+            "id": 1,
+            "name": "Cascadia Brewers Cup",
+            "shipping_deadline": "2026-05-30",
+            "judging_date": "2026-06-13",
+            "prep_lead_days": 28,
+            "ship_lead_days": 5,
+            "manual_status": "auto",
+        }
+        # prep_date = 2026-05-02, target_ship_date = 2026-05-25
+        upcoming = compute_competition_fields(base_comp, [], date(2026, 4, 20))
+        self.assertEqual(upcoming["prep_date"], "2026-05-02")
+        self.assertEqual(upcoming["target_ship_date"], "2026-05-25")
+        self.assertEqual(upcoming["status"], "Upcoming")
+        self.assertEqual(upcoming["days_remaining"], 40)
+
+        prep_soon = compute_competition_fields(base_comp, [], date(2026, 5, 2))
+        self.assertEqual(prep_soon["status"], "Prep Soon")
+
+        pack_ship = compute_competition_fields(base_comp, [], date(2026, 5, 25))
+        self.assertEqual(pack_ship["status"], "Pack & Ship")
+
+        overdue = compute_competition_fields(base_comp, [], date(2026, 5, 31))
+        self.assertEqual(overdue["status"], "Overdue")
+        self.assertEqual(overdue["days_remaining"], -1)
+
+        shipped = compute_competition_fields(
+            {**base_comp, "manual_status": "shipped"}, [], date(2026, 6, 1)
+        )
+        self.assertEqual(shipped["status"], "Shipped")
+
+        judged_after_date = compute_competition_fields(
+            {**base_comp, "manual_status": "shipped"}, [], date(2026, 6, 14)
+        )
+        self.assertEqual(judged_after_date["status"], "Judged")
+
+        judged_by_entries = compute_competition_fields(
+            base_comp,
+            [{"entry_status": "Judged", "score": 41.5, "award": "1st"}],
+            date(2026, 6, 10),
+        )
+        self.assertEqual(judged_by_entries["status"], "Judged")
+        self.assertEqual(judged_by_entries["avg_score"], 41.5)
+        self.assertEqual(judged_by_entries["award_count"], 1)
+
+    def test_upload_validation(self) -> None:
+        name, ext, mime = validate_and_detect_upload("../dir/my sheet.PDF", b"%PDF-1.7\n...")
+        self.assertEqual(name, "my sheet.PDF")
+        self.assertEqual(ext, ".pdf")
+        self.assertEqual(mime, "application/pdf")
+
+        name, ext, mime = validate_and_detect_upload("score.jpeg", b"\xff\xd8\xff\xe0...")
+        self.assertEqual(ext, ".jpg")
+        self.assertEqual(mime, "image/jpeg")
+
+        name, ext, mime = validate_and_detect_upload("scan.png", b"\x89PNG\r\n\x1a\n...")
+        self.assertEqual(ext, ".png")
+        self.assertEqual(mime, "image/png")
+
+        with self.assertRaises(ValueError):
+            validate_and_detect_upload("fake.pdf", b"<html>not a pdf</html>")
+
+        with self.assertRaises(ValueError):
+            validate_and_detect_upload("malware.exe", b"MZ...")
+
+    def test_sqlite_crud_cascade_and_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "homebrew.db"
+            backup_path = tmp_path / "backup.db"
+            db.init_db(db_path)
+
+            with db.get_connection(db_path) as conn:
+                comp_id = db.insert_competition(
+                    conn,
+                    {
+                        "name": "Puget Sound Pro-Am",
+                        "organizer": "PSBA",
+                        "location": "Seattle, WA",
+                        "website_url": "https://example.com",
+                        "shipping_deadline": "2026-06-10",
+                        "judging_date": "2026-06-20",
+                        "prep_lead_days": 30,
+                        "ship_lead_days": 5,
+                        "manual_status": "auto",
+                        "notes": "2 bottles 12oz",
+                    },
+                )
+                entry_id = db.insert_entry(
+                    conn,
+                    {
+                        "competition_id": comp_id,
+                        "beer_name": "Cedar Creek Pils",
+                        "bjcp_style": "5D - German Pils",
+                        "batch_notes": "Batch #42",
+                        "entry_status": "Judged",
+                        "score": 43.0,
+                        "award": "1st",
+                        "judge_notes": "Crisp noble hop aroma",
+                    },
+                )
+                sheet = db.insert_score_sheet(
+                    conn,
+                    entry_id=entry_id,
+                    original_filename="cedar_pils.pdf",
+                    stored_filename="abc123.pdf",
+                    mime_type="application/pdf",
+                    size_bytes=2048,
+                )
+                self.assertEqual(sheet["original_filename"], "cedar_pils.pdf")
+
+                comps = db.fetch_all_competitions(conn)
+                entries = db.fetch_all_entries(conn)
+                sheets = db.fetch_all_score_sheets(conn)
+                self.assertEqual(len(comps), 1)
+                self.assertEqual(len(entries), 1)
+                self.assertEqual(len(sheets), 1)
+
+            db.create_sqlite_backup(db_path, backup_path)
+            self.assertTrue(backup_path.is_file())
+            with db.get_connection(backup_path) as bconn:
+                self.assertEqual(len(db.fetch_all_entries(bconn)), 1)
+
+            with db.get_connection(db_path) as conn:
+                deleted, files = db.delete_competition(conn, comp_id)
+                self.assertTrue(deleted)
+                self.assertEqual(files, ["abc123.pdf"])
+                self.assertEqual(len(db.fetch_all_entries(conn)), 0)
+                self.assertEqual(len(db.fetch_all_score_sheets(conn)), 0)
+
+    def test_summary_calculations(self) -> None:
+        comps = [{"status": "Prep Soon"}, {"status": "Judged"}]
+        entries = [
+            {"entry_status": "Judged", "score": 40.0, "award": "2nd", "score_sheets": [{}]},
+            {"entry_status": "Judged", "score": 44.0, "award": "BOS", "score_sheets": []},
+            {"entry_status": "Brewing", "score": None, "award": "None", "score_sheets": []},
+        ]
+        summary = compute_summary(comps, entries)
+        self.assertEqual(summary["total_competitions"], 2)
+        self.assertEqual(summary["total_entries"], 3)
+        self.assertEqual(summary["scored_entries"], 2)
+        self.assertEqual(summary["average_score"], 42.0)
+        self.assertEqual(summary["highest_score"], 44.0)
+        self.assertEqual(summary["total_awards"], 2)
+        self.assertEqual(summary["award_counts"]["BOS"], 1)
+        self.assertEqual(summary["score_sheet_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

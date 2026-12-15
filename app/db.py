@@ -1,0 +1,317 @@
+"""SQLite database schema, connection management, and persistence operations."""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS competitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    organizer TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    website_url TEXT NOT NULL DEFAULT '',
+    shipping_deadline TEXT NOT NULL,
+    judging_date TEXT NOT NULL DEFAULT '',
+    prep_lead_days INTEGER NOT NULL DEFAULT 28,
+    ship_lead_days INTEGER NOT NULL DEFAULT 5,
+    manual_status TEXT NOT NULL DEFAULT 'auto',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+    beer_name TEXT NOT NULL,
+    bjcp_style TEXT NOT NULL DEFAULT '',
+    batch_notes TEXT NOT NULL DEFAULT '',
+    entry_status TEXT NOT NULL DEFAULT 'Planned',
+    score REAL,
+    award TEXT NOT NULL DEFAULT 'None',
+    judge_notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS score_sheets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    original_filename TEXT NOT NULL,
+    stored_filename TEXT NOT NULL UNIQUE,
+    mime_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    uploaded_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_entries_competition_id ON entries(competition_id);
+CREATE INDEX IF NOT EXISTS idx_score_sheets_entry_id ON score_sheets(entry_id);
+"""
+
+
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in ISO-8601 format."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _configure_connection(conn: sqlite3.Connection) -> None:
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
+
+
+@contextmanager
+def get_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+    """Open a configured SQLite connection with automatic commit/rollback."""
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    try:
+        _configure_connection(conn)
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db(db_path: Path) -> None:
+    """Initialize SQLite WAL mode and create schema tables if needed."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with get_connection(db_path) as conn:
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.executescript(SCHEMA_SQL)
+
+
+def create_sqlite_backup(db_path: Path, dest_path: Path) -> None:
+    """Create a consistent online backup of the SQLite database."""
+    src = sqlite3.connect(str(db_path), check_same_thread=False)
+    dst = sqlite3.connect(str(dest_path), check_same_thread=False)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def fetch_all_competitions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM competitions ORDER BY shipping_deadline ASC, id ASC"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def fetch_competition(conn: sqlite3.Connection, comp_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM competitions WHERE id = ?", (comp_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
+    now = utc_now_iso()
+    cur = conn.execute(
+        """
+        INSERT INTO competitions (
+            name, organizer, location, website_url,
+            shipping_deadline, judging_date, prep_lead_days, ship_lead_days,
+            manual_status, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            data["name"],
+            data["organizer"],
+            data["location"],
+            data["website_url"],
+            data["shipping_deadline"],
+            data["judging_date"],
+            data["prep_lead_days"],
+            data["ship_lead_days"],
+            data["manual_status"],
+            data["notes"],
+            now,
+            now,
+        ),
+    )
+    return int(cur.lastrowid)
+
+
+def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, Any]) -> bool:
+    now = utc_now_iso()
+    cur = conn.execute(
+        """
+        UPDATE competitions
+        SET name = ?, organizer = ?, location = ?, website_url = ?,
+            shipping_deadline = ?, judging_date = ?, prep_lead_days = ?, ship_lead_days = ?,
+            manual_status = ?, notes = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            data["name"],
+            data["organizer"],
+            data["location"],
+            data["website_url"],
+            data["shipping_deadline"],
+            data["judging_date"],
+            data["prep_lead_days"],
+            data["ship_lead_days"],
+            data["manual_status"],
+            data["notes"],
+            now,
+            comp_id,
+        ),
+    )
+    return cur.rowcount > 0
+
+
+def update_competition_status(conn: sqlite3.Connection, comp_id: int, manual_status: str) -> bool:
+    cur = conn.execute(
+        "UPDATE competitions SET manual_status = ?, updated_at = ? WHERE id = ?",
+        (manual_status, utc_now_iso(), comp_id),
+    )
+    return cur.rowcount > 0
+
+
+def delete_competition(conn: sqlite3.Connection, comp_id: int) -> tuple[bool, list[str]]:
+    """Delete competition (cascades entries & score_sheets) and return stored filenames to unlink."""
+    rows = conn.execute(
+        """
+        SELECT s.stored_filename
+        FROM score_sheets s
+        JOIN entries e ON e.id = s.entry_id
+        WHERE e.competition_id = ?
+        """,
+        (comp_id,),
+    ).fetchall()
+    stored_files = [r["stored_filename"] for r in rows]
+    cur = conn.execute("DELETE FROM competitions WHERE id = ?", (comp_id,))
+    return cur.rowcount > 0, stored_files
+
+
+def fetch_all_entries(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT e.*, c.name AS competition_name, c.shipping_deadline AS competition_shipping_deadline
+        FROM entries e
+        JOIN competitions c ON c.id = e.competition_id
+        ORDER BY c.shipping_deadline ASC, e.id DESC
+        """
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def fetch_entry(conn: sqlite3.Connection, entry_id: int) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT e.*, c.name AS competition_name, c.shipping_deadline AS competition_shipping_deadline
+        FROM entries e
+        JOIN competitions c ON c.id = e.competition_id
+        WHERE e.id = ?
+        """,
+        (entry_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
+    now = utc_now_iso()
+    cur = conn.execute(
+        """
+        INSERT INTO entries (
+            competition_id, beer_name, bjcp_style, batch_notes,
+            entry_status, score, award, judge_notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            data["competition_id"],
+            data["beer_name"],
+            data["bjcp_style"],
+            data["batch_notes"],
+            data["entry_status"],
+            data["score"],
+            data["award"],
+            data["judge_notes"],
+            now,
+            now,
+        ),
+    )
+    return int(cur.lastrowid)
+
+
+def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) -> bool:
+    cur = conn.execute(
+        """
+        UPDATE entries
+        SET competition_id = ?, beer_name = ?, bjcp_style = ?, batch_notes = ?,
+            entry_status = ?, score = ?, award = ?, judge_notes = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            data["competition_id"],
+            data["beer_name"],
+            data["bjcp_style"],
+            data["batch_notes"],
+            data["entry_status"],
+            data["score"],
+            data["award"],
+            data["judge_notes"],
+            utc_now_iso(),
+            entry_id,
+        ),
+    )
+    return cur.rowcount > 0
+
+
+def delete_entry(conn: sqlite3.Connection, entry_id: int) -> tuple[bool, list[str]]:
+    rows = conn.execute(
+        "SELECT stored_filename FROM score_sheets WHERE entry_id = ?", (entry_id,)
+    ).fetchall()
+    stored_files = [r["stored_filename"] for r in rows]
+    cur = conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+    return cur.rowcount > 0, stored_files
+
+
+def fetch_all_score_sheets(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM score_sheets ORDER BY uploaded_at DESC, id DESC"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def fetch_score_sheet(conn: sqlite3.Connection, sheet_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM score_sheets WHERE id = ?", (sheet_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def insert_score_sheet(
+    conn: sqlite3.Connection,
+    entry_id: int,
+    original_filename: str,
+    stored_filename: str,
+    mime_type: str,
+    size_bytes: int,
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    cur = conn.execute(
+        """
+        INSERT INTO score_sheets (
+            entry_id, original_filename, stored_filename, mime_type, size_bytes, uploaded_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (entry_id, original_filename, stored_filename, mime_type, size_bytes, now),
+    )
+    sheet_id = int(cur.lastrowid)
+    return fetch_score_sheet(conn, sheet_id)  # type: ignore[return-value]
+
+
+def delete_score_sheet(conn: sqlite3.Connection, sheet_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT stored_filename FROM score_sheets WHERE id = ?", (sheet_id,)
+    ).fetchone()
+    if not row:
+        return None
+    conn.execute("DELETE FROM score_sheets WHERE id = ?", (sheet_id,))
+    return str(row["stored_filename"])
