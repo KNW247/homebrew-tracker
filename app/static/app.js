@@ -539,6 +539,8 @@
             <div class="comp-header">
               <div>
                 <div class="comp-title-row">
+                  <button class="btn btn-ghost btn-sm comp-toggle" type="button" data-action="toggle-comp" data-comp-id="${comp.id}"
+                    aria-expanded="${collapsed ? "false" : "true"}" title="${collapsed ? "Maximize: show the beer entries" : "Minimize: hide the beer entries"}">${collapsed ? "+" : "\u2212"}</button>
                   <h2 class="comp-title">${escapeHtml(comp.name)}</h2>
                   <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(comp.status)}</span>
                   <span class="badge badge-upcoming">${escapeHtml(deliveryLabel)}</span>
@@ -556,8 +558,6 @@
                 }
                 <button class="btn btn-ghost btn-sm" type="button" data-action="edit-comp" data-comp-id="${comp.id}">Edit</button>
                 <button class="btn btn-danger btn-sm" type="button" data-action="delete-comp" data-comp-id="${comp.id}">Delete</button>
-                <button class="btn btn-ghost btn-sm comp-toggle" type="button" data-action="toggle-comp" data-comp-id="${comp.id}"
-                  aria-expanded="${collapsed ? "false" : "true"}" title="${collapsed ? "Show the beer entries" : "Hide the beer entries"}">${collapsed ? "Maximize" : "Minimize"}</button>
               </div>
             </div>
             <div class="comp-dates-bar">
@@ -888,8 +888,8 @@
     card.classList.toggle("comp-card-collapsed", collapsed);
     const btn = card.querySelector("[data-action=\"toggle-comp\"]");
     if (btn) {
-      btn.textContent = collapsed ? "Maximize" : "Minimize";
-      btn.title = collapsed ? "Show the beer entries" : "Hide the beer entries";
+      btn.textContent = collapsed ? "+" : "\u2212";
+      btn.title = collapsed ? "Maximize: show the beer entries" : "Minimize: hide the beer entries";
       btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
     }
   }
