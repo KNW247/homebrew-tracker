@@ -532,12 +532,15 @@
             </div>`;
 
         const deliveryLabel = formatDeliveryMethod(comp.delivery_method);
+        const collapsed = isCompCollapsed(comp.id);
         const isDropoff = comp.delivery_method === "dropoff";
         return `
-          <article class="comp-card" id="comp-${comp.id}">
+          <article class="comp-card${collapsed ? " comp-card-collapsed" : ""}" id="comp-${comp.id}">
             <div class="comp-header">
               <div>
                 <div class="comp-title-row">
+                  <button class="btn btn-ghost btn-sm comp-toggle" type="button" data-action="toggle-comp" data-comp-id="${comp.id}"
+                    aria-expanded="${collapsed ? "false" : "true"}" title="${collapsed ? "Maximize: show the beer entries" : "Minimize: hide the beer entries"}">${collapsed ? "+" : "\u2212"}</button>
                   <h2 class="comp-title">${escapeHtml(comp.name)}</h2>
                   <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(comp.status)}</span>
                   <span class="badge badge-upcoming">${escapeHtml(deliveryLabel)}</span>
@@ -576,7 +579,7 @@
               </div>
             </div>
             ${comp.notes ? `<div class="comp-notes">${escapeHtml(comp.notes)}</div>` : ""}
-            ${entriesHtml}
+            <div class="comp-entries">${entriesHtml}</div>
           </article>
         `;
       })
@@ -856,6 +859,39 @@
       tab.setAttribute("aria-selected", String(name === view));
     }
     renderAll();
+  }
+
+  // Minimized competition cards, remembered in this browser between visits.
+  const COLLAPSED_KEY = "hb_collapsed_comps";
+  function loadCollapsedComps() {
+    try {
+      const ids = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]");
+      return new Set(Array.isArray(ids) ? ids.map(Number) : []);
+    } catch (err) {
+      return new Set();
+    }
+  }
+  const collapsedComps = loadCollapsedComps();
+  function isCompCollapsed(id) {
+    return collapsedComps.has(Number(id));
+  }
+  function setCompCollapsed(id, collapsed) {
+    if (collapsed) collapsedComps.add(Number(id));
+    else collapsedComps.delete(Number(id));
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedComps]));
+    } catch (err) {
+      // Storage may be unavailable (private mode); the toggle still works for this visit.
+    }
+    const card = document.getElementById(`comp-${id}`);
+    if (!card) return;
+    card.classList.toggle("comp-card-collapsed", collapsed);
+    const btn = card.querySelector("[data-action=\"toggle-comp\"]");
+    if (btn) {
+      btn.textContent = collapsed ? "+" : "\u2212";
+      btn.title = collapsed ? "Maximize: show the beer entries" : "Minimize: hide the beer entries";
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    }
   }
 
   // After the Competitions view renders, scroll to the competition picked on the calendar.
@@ -1588,6 +1624,8 @@
         } else if (action === "cal-today") {
           state.calendarMonth = "";
           renderAll();
+        } else if (action === "toggle-comp") {
+          setCompCollapsed(compId, !isCompCollapsed(compId));
         } else if (action === "open-comp") {
           state.focusCompId = compId;
           setView("competitions");

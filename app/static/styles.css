@@ -391,6 +391,23 @@ body {
   color: var(--text-muted);
 }
 
+.comp-toggle {
+  width: 30px;
+  padding-left: 0;
+  padding-right: 0;
+  font-size: 1.05rem;
+  line-height: 1;
+  flex: none;
+}
+
+.comp-card-collapsed .comp-entries {
+  display: none;
+}
+.comp-card-collapsed .comp-notes,
+.comp-card-collapsed .comp-dates-bar:nth-last-child(2) {
+  border-bottom: 0;
+}
+
 .comp-notes {
   padding: 8px 18px;
   font-size: 0.84rem;
