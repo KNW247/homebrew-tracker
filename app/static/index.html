@@ -18,7 +18,7 @@
       </div>
       <div class="topbar-actions">
         <button id="btnAddCompetition" class="btn btn-primary" type="button">+ Competition</button>
-        <button id="btnAddEntry" class="btn btn-secondary" type="button">+ Entry</button>
+        <button id="btnAddBeer" class="btn btn-secondary" type="button">+ Beer</button>
         <button id="btnBackup" class="btn btn-ghost" type="button">Export / Backup</button>
         <button id="btnTheme" class="btn btn-ghost btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
       </div>
@@ -52,6 +52,7 @@
     <section class="toolbar">
       <div class="view-tabs" role="tablist" aria-label="View mode">
         <button id="tabCompetitions" class="tab-btn active" role="tab" aria-selected="true" type="button">Competitions</button>
+        <button id="tabBeers" class="tab-btn" role="tab" aria-selected="false" type="button">Beers</button>
         <button id="tabEntries" class="tab-btn" role="tab" aria-selected="false" type="button">All Entries</button>
       </div>
 
@@ -187,10 +188,15 @@
       <form id="entryForm" class="modal-body">
         <input type="hidden" id="entryId" />
         <div class="form-grid">
-          <label class="field span-2">
+          <label class="field">
             <span>Competition *</span>
             <select id="entryCompetition" class="input" required></select>
           </label>
+          <label class="field">
+            <span>Beer *</span>
+            <select id="entryBeer" class="input" required></select>
+          </label>
+          <p id="entryBeerHint" class="field-hint span-2"></p>
           <label class="field">
             <span>Beer Name *</span>
             <input id="entryBeerName" class="input" type="text" required maxlength="200" placeholder="e.g. Cedar Creek Pilsner" />
@@ -246,6 +252,62 @@
         <div class="modal-footer">
           <button class="btn btn-ghost" data-close-modal="entryModal" type="button">Cancel</button>
           <button class="btn btn-primary" type="submit">Save Entry</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Beer Modal -->
+  <div id="beerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="beerModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="beerModalTitle">Add Beer</h2>
+        <button class="btn-close" data-close-modal="beerModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="beerForm" class="modal-body">
+        <input type="hidden" id="beerId" />
+        <div class="form-grid">
+          <label class="field">
+            <span>Beer Name *</span>
+            <input id="beerName" class="input" type="text" required maxlength="200" placeholder="e.g. Cedar Creek Pilsner" />
+          </label>
+          <label class="field">
+            <span>BJCP Style</span>
+            <input id="beerStyle" class="input" type="text" list="bjcpStylesList" maxlength="150" placeholder="e.g. 5D - German Pils" />
+          </label>
+          <label class="field span-2">
+            <span>Batch / Recipe Notes</span>
+            <textarea id="beerBatchNotes" class="input" rows="2" maxlength="4000" placeholder="Batch #, OG/FG, ABV, yeast, hop bill..."></textarea>
+          </label>
+          <div class="field span-2">
+            <span>Enter in competitions</span>
+            <div id="beerCompChecks" class="check-list"></div>
+            <p id="beerEditHint" class="field-hint"></p>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="beerDeleteBtn" class="btn btn-danger hidden" type="button">Delete Beer</button>
+          <button class="btn btn-ghost" data-close-modal="beerModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Beer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Beers To Competition Modal -->
+  <div id="addBeersModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="addBeersModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="addBeersModalTitle">Add Beers</h2>
+        <button class="btn-close" data-close-modal="addBeersModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="addBeersForm" class="modal-body">
+        <input type="hidden" id="addBeersCompId" />
+        <div id="addBeersChecks" class="check-list"></div>
+        <button id="addBeersNewBtn" class="btn btn-ghost btn-sm" type="button">+ New beer</button>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="addBeersModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Add to Competition</button>
         </div>
       </form>
     </div>

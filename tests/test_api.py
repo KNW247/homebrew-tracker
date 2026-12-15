@@ -89,6 +89,59 @@ class TestApi(unittest.TestCase):
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["shipping_deadline"], "2026-12-01")
 
+    def _comp(self, name: str = "Cup") -> int:
+        return self.client.post(
+            "/api/competitions", json={"name": name, "shipping_deadline": "2027-02-12"}
+        ).json()["id"]
+
+    def test_beer_is_entered_in_many_competitions(self) -> None:
+        cup, fest = self._comp("Cup"), self._comp("Fest")
+        res = self.client.post(
+            "/api/beers",
+            json={"name": "Kolsch", "bjcp_style": "5B - Kölsch", "competition_ids": [cup]},
+        )
+        self.assertEqual(res.status_code, 201)
+        beer = res.json()
+        self.assertEqual([e["competition_id"] for e in beer["entries"]], [cup])
+
+        res = self.client.post(f"/api/competitions/{fest}/entries", json={"beer_ids": [beer["id"]]})
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(len(res.json()["added_entry_ids"]), 1)
+        again = self.client.post(f"/api/competitions/{fest}/entries", json={"beer_ids": [beer["id"]]})
+        self.assertEqual(again.json(), {"added_entry_ids": [], "skipped": 1})
+        dup = self.client.post("/api/entries", json={"competition_id": fest, "beer_id": beer["id"]})
+        self.assertEqual(dup.status_code, 409)
+
+        # Results stay per competition; the beer's details are shared.
+        entries = self.client.get("/api/entries").json()
+        cup_entry = next(e for e in entries if e["competition_id"] == cup)
+        res = self.client.put(
+            f"/api/entries/{cup_entry['id']}",
+            json={"competition_id": cup, "beer_id": beer["id"], "score": 41, "award": "1st",
+                  "entry_status": "Judged"},
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.client.put(f"/api/beers/{beer['id']}", json={"name": "Kölsch No. 2"})
+        entries = self.client.get("/api/entries").json()
+        self.assertEqual({e["beer_name"] for e in entries}, {"Kölsch No. 2"})
+        self.assertEqual(sorted(str(e["score"]) for e in entries), ["41.0", "None"])
+
+        self.assertEqual(self.client.delete(f"/api/beers/{beer['id']}").status_code, 409)
+        self.client.delete(f"/api/competitions/{cup}")
+        beers = self.client.get("/api/beers").json()
+        self.assertEqual(len(beers), 1)  # deleting a competition keeps the beer
+        self.assertEqual(beers[0]["entry_count"], 1)
+        for e in self.client.get("/api/entries").json():
+            self.client.delete(f"/api/entries/{e['id']}")
+        self.assertEqual(self.client.delete(f"/api/beers/{beer['id']}").status_code, 200)
+
+    def test_entry_with_beer_name_still_creates_a_beer(self) -> None:
+        self._entry_id()
+        beers = self.client.get("/api/beers").json()
+        self.assertEqual([b["name"] for b in beers], ["Pils"])
+        res = self.client.post("/api/entries", json={"competition_id": self._comp()})
+        self.assertEqual(res.status_code, 422)
+
     def test_page_and_assets_are_revalidated(self) -> None:
         for path in ("/", "/static/index.html", "/static/app.js"):
             res = self.client.get(path)

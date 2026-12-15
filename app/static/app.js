@@ -7,6 +7,7 @@
     maxUploadMb: 15,
     competitions: [],
     entries: [],
+    beers: [],
     summary: null,
     view: "competitions",
     filters: {
@@ -36,6 +37,7 @@
     statAwardsDetail: document.getElementById("statAwardsDetail"),
     tabCompetitions: document.getElementById("tabCompetitions"),
     tabEntries: document.getElementById("tabEntries"),
+    tabBeers: document.getElementById("tabBeers"),
     filterSearch: document.getElementById("filterSearch"),
     filterCompStatus: document.getElementById("filterCompStatus"),
     filterEntryStatus: document.getElementById("filterEntryStatus"),
@@ -68,6 +70,8 @@
     entryForm: document.getElementById("entryForm"),
     entryId: document.getElementById("entryId"),
     entryCompetition: document.getElementById("entryCompetition"),
+    entryBeer: document.getElementById("entryBeer"),
+    entryBeerHint: document.getElementById("entryBeerHint"),
     entryBeerName: document.getElementById("entryBeerName"),
     entryStyle: document.getElementById("entryStyle"),
     entryStatus: document.getElementById("entryStatus"),
@@ -85,6 +89,22 @@
     previewDeleteBtn: document.getElementById("previewDeleteBtn"),
     previewBody: document.getElementById("previewBody"),
     backupModal: document.getElementById("backupModal"),
+    beerModal: document.getElementById("beerModal"),
+    beerModalTitle: document.getElementById("beerModalTitle"),
+    beerForm: document.getElementById("beerForm"),
+    beerId: document.getElementById("beerId"),
+    beerName: document.getElementById("beerName"),
+    beerStyle: document.getElementById("beerStyle"),
+    beerBatchNotes: document.getElementById("beerBatchNotes"),
+    beerCompChecks: document.getElementById("beerCompChecks"),
+    beerEditHint: document.getElementById("beerEditHint"),
+    beerDeleteBtn: document.getElementById("beerDeleteBtn"),
+    addBeersModal: document.getElementById("addBeersModal"),
+    addBeersModalTitle: document.getElementById("addBeersModalTitle"),
+    addBeersForm: document.getElementById("addBeersForm"),
+    addBeersCompId: document.getElementById("addBeersCompId"),
+    addBeersChecks: document.getElementById("addBeersChecks"),
+    addBeersNewBtn: document.getElementById("addBeersNewBtn"),
     quickSheetInput: document.getElementById("quickSheetInput"),
     toastContainer: document.getElementById("toastContainer"),
   };
@@ -223,6 +243,7 @@
     state.maxUploadMb = data.max_upload_mb || 15;
     state.competitions = data.competitions || [];
     state.entries = data.entries || [];
+    state.beers = data.beers || [];
     state.summary = data.summary || {};
     els.todayMeta.textContent = `· Today: ${formatDate(state.today)} (${state.timezone})`;
     els.maxUploadLabel.textContent = String(state.maxUploadMb);
@@ -244,7 +265,8 @@
 
     els.statEntriesTotal.textContent = String(s.total_entries || 0);
     const es = s.entry_status_counts || {};
-    els.statEntriesDetail.textContent = `${es["Judged"] || 0} judged · ${s.score_sheet_count || 0} score sheets`;
+    const beerCount = s.total_beers || 0;
+    els.statEntriesDetail.textContent = `${beerCount} beer${beerCount === 1 ? "" : "s"} · ${es["Judged"] || 0} judged · ${s.score_sheet_count || 0} score sheets`;
 
     els.statAvgScore.textContent = s.average_score !== null && s.average_score !== undefined
       ? `${Number(s.average_score).toFixed(1)} / 50`
@@ -502,7 +524,7 @@
           : `
             <div class="empty-inline">
               <span>No matching entries yet for this competition.</span>
-              <button class="btn btn-secondary btn-sm" type="button" data-action="add-entry-for-comp" data-comp-id="${comp.id}">+ Add Beer Entry</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-action="add-beers-for-comp" data-comp-id="${comp.id}">+ Add Beers</button>
             </div>`;
 
         const deliveryLabel = formatDeliveryMethod(comp.delivery_method);
@@ -521,7 +543,7 @@
               </div>
               <div class="comp-actions">
                 ${statusButtons}
-                <button class="btn btn-secondary btn-sm" type="button" data-action="add-entry-for-comp" data-comp-id="${comp.id}">+ Entry</button>
+                <button class="btn btn-secondary btn-sm" type="button" data-action="add-beers-for-comp" data-comp-id="${comp.id}">+ Add Beers</button>
                 <button class="btn btn-ghost btn-sm" type="button" data-action="edit-comp" data-comp-id="${comp.id}">Edit</button>
                 <button class="btn btn-danger btn-sm" type="button" data-action="delete-comp" data-comp-id="${comp.id}">Delete</button>
               </div>
@@ -589,6 +611,115 @@
     `;
   }
 
+  function beerMatchesFilters(beer) {
+    const f = state.filters;
+    const entries = beer.entries || [];
+    if (f.compStatus && !entries.some((e) => e.competition_status === f.compStatus)) return false;
+    if (f.entryStatus && !entries.some((e) => e.entry_status === f.entryStatus)) return false;
+    if (f.award === "__ANY__" && !entries.some((e) => e.award && e.award !== "None")) return false;
+    if (f.award && f.award !== "__ANY__" && !entries.some((e) => e.award === f.award)) return false;
+    if (f.search) {
+      const hay = [beer.name, beer.bjcp_style, beer.batch_notes, ...entries.map((e) => e.competition_name)]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(f.search.toLowerCase())) return false;
+    }
+    return true;
+  }
+
+  function sortBeers(list) {
+    const mode = state.filters.sortBy;
+    const nextDeadline = (b) => (b.entries && b.entries.length ? b.entries[0].shipping_deadline : "9999");
+    return [...list].sort((a, b) => {
+      if (mode === "name_asc") return a.name.localeCompare(b.name);
+      if (mode === "score_desc") return (b.best_score ?? -1) - (a.best_score ?? -1);
+      if (mode === "deadline_desc") return nextDeadline(b).localeCompare(nextDeadline(a));
+      return nextDeadline(a).localeCompare(nextDeadline(b));
+    });
+  }
+
+  function renderBeerCompChip(e) {
+    const bits = [escapeHtml(e.entry_status)];
+    if (e.score !== null && e.score !== undefined) bits.push(`${Number(e.score).toFixed(1)}`);
+    if (e.award && e.award !== "None") bits.push(escapeHtml(e.award));
+    return `
+      <button class="beer-comp-chip" type="button" data-action="edit-entry" data-entry-id="${e.entry_id}" title="Edit this entry">
+        <strong>${escapeHtml(e.competition_name)}</strong>
+        <span class="muted-small">${bits.join(" · ")}</span>
+      </button>`;
+  }
+
+  function renderBeersView() {
+    const filtered = sortBeers(state.beers.filter(beerMatchesFilters));
+    if (!filtered.length) {
+      els.mainContent.innerHTML = `
+        <div class="empty-state">
+          <h3>${state.beers.length ? "No beers match your filters" : "No beers yet"}</h3>
+          <p>Add a beer once, then enter it in as many competitions as you like.</p>
+          <button class="btn btn-primary" type="button" data-action="add-beer">+ Add Beer</button>
+        </div>
+      `;
+      return;
+    }
+    els.mainContent.innerHTML = `
+      <div class="comp-card">
+        <div class="entries-table-wrap">
+          <table class="entries-table">
+            <thead>
+              <tr>
+                <th>Beer</th>
+                <th>BJCP Style</th>
+                <th>Competitions</th>
+                <th>Best Score</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered
+                .map((beer) => {
+                  const batch = beer.batch_notes
+                    ? `<div class="muted-small">${escapeHtml(beer.batch_notes.slice(0, 70))}${beer.batch_notes.length > 70 ? "…" : ""}</div>`
+                    : "";
+                  const comps = (beer.entries || []).length
+                    ? `<div class="beer-comps">${beer.entries.map(renderBeerCompChip).join("")}</div>`
+                    : `<span class="muted-small">Not entered yet</span>`;
+                  const best = beer.best_score !== null && beer.best_score !== undefined
+                    ? `${Number(beer.best_score).toFixed(1)} / 50`
+                    : "—";
+                  return `
+                    <tr>
+                      <td><div class="beer-name">${escapeHtml(beer.name)}</div>${batch}</td>
+                      <td>${escapeHtml(beer.bjcp_style) || '<span class="muted-small">—</span>'}</td>
+                      <td>${comps}</td>
+                      <td class="score-cell">${best}</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn-ghost btn-sm" type="button" data-action="edit-beer" data-beer-id="${beer.id}">Edit / Enter</button>
+                        </div>
+                      </td>
+                    </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function setView(view) {
+    state.view = view;
+    for (const [name, tab] of [
+      ["competitions", els.tabCompetitions],
+      ["beers", els.tabBeers],
+      ["entries", els.tabEntries],
+    ]) {
+      tab.classList.toggle("active", name === view);
+      tab.setAttribute("aria-selected", String(name === view));
+    }
+    renderAll();
+  }
+
   function renderAll() {
     renderSummary();
     renderReminders();
@@ -601,6 +732,8 @@
     const compMap = new Map(state.competitions.map((c) => [c.id, c]));
     if (state.view === "competitions") {
       renderCompetitionsView(compMap);
+    } else if (state.view === "beers") {
+      renderBeersView();
     } else {
       renderEntriesView(compMap);
     }
@@ -740,6 +873,29 @@
       .join("");
   }
 
+  function compLabel(c) {
+    return `${escapeHtml(c.name)} (${escapeHtml(formatDate(c.shipping_deadline))})`;
+  }
+
+  function fillEntryBeerFields() {
+    const value = els.entryBeer.value;
+    const beer = state.beers.find((b) => String(b.id) === value);
+    if (beer) {
+      els.entryBeerName.value = beer.name;
+      els.entryStyle.value = beer.bjcp_style || "";
+      els.entryBatchNotes.value = beer.batch_notes || "";
+      const others = (beer.entries || []).filter((e) => String(e.entry_id) !== els.entryId.value).length;
+      els.entryBeerHint.textContent = others
+        ? `Name, style and batch notes belong to the beer. Changing them here changes them in its ${others} other competition${others === 1 ? "" : "s"} too.`
+        : "Name, style and batch notes belong to the beer and follow it into any competition.";
+    } else if (value === "new") {
+      els.entryBeerName.value = "";
+      els.entryStyle.value = "";
+      els.entryBatchNotes.value = "";
+      els.entryBeerHint.textContent = "A new beer is saved, so you can enter it in other competitions later.";
+    }
+  }
+
   function openEntryModal(entry = null, defaultCompId = null) {
     if (!state.competitions.length) {
       showToast("Add a competition first before creating an entry.", true);
@@ -754,9 +910,15 @@
           `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(formatDate(c.shipping_deadline))})</option>`
       )
       .join("");
+    els.entryBeer.innerHTML =
+      `<option value="new">+ New beer</option>` +
+      state.beers
+        .map((b) => `<option value="${b.id}">${escapeHtml(b.name)}${b.bjcp_style ? ` (${escapeHtml(b.bjcp_style)})` : ""}</option>`)
+        .join("");
 
     if (entry) {
       els.entryModalTitle.textContent = "Edit Beer Entry";
+      els.entryBeer.value = entry.beer_id ? String(entry.beer_id) : "new";
       els.entryId.value = String(entry.id);
       els.entryCompetition.value = String(entry.competition_id);
       els.entryBeerName.value = entry.beer_name;
@@ -771,12 +933,67 @@
       els.entryModalTitle.textContent = "Add Beer Entry";
       els.entryId.value = "";
       if (defaultCompId) els.entryCompetition.value = String(defaultCompId);
+      els.entryBeer.value = "new";
       els.entryStatus.value = "Planned";
       els.entryAward.value = "None";
       state.editingEntrySheets = [];
     }
+    fillEntryBeerFields();
     renderModalExistingSheets();
     openModal(els.entryModal);
+  }
+
+  function openBeerModal(beer = null, preselectCompId = null) {
+    els.beerForm.reset();
+    const enteredIn = new Set((beer ? beer.entries || [] : []).map((e) => e.competition_id));
+    els.beerId.value = beer ? String(beer.id) : "";
+    els.beerModalTitle.textContent = beer ? "Edit Beer" : "Add Beer";
+    if (beer) {
+      els.beerName.value = beer.name;
+      els.beerStyle.value = beer.bjcp_style || "";
+      els.beerBatchNotes.value = beer.batch_notes || "";
+    }
+    els.beerCompChecks.innerHTML = state.competitions.length
+      ? state.competitions
+          .map((c) => {
+            const entered = enteredIn.has(c.id);
+            const checked = entered || c.id === preselectCompId;
+            return `
+              <label class="${entered ? "is-disabled" : ""}">
+                <input type="checkbox" value="${c.id}" ${checked ? "checked" : ""} ${entered ? "disabled" : ""} />
+                <span>${compLabel(c)}${entered ? ' <span class="muted-small">· entered</span>' : ""}</span>
+              </label>`;
+          })
+          .join("")
+      : `<span class="muted-small">No competitions yet. You can enter this beer later.</span>`;
+    const entryCount = beer ? (beer.entries || []).length : 0;
+    els.beerEditHint.textContent = beer && entryCount
+      ? `Changes to the name, style and notes show in all ${entryCount} competition${entryCount === 1 ? "" : "s"} it's entered in. To take it out of one, delete that entry.`
+      : "";
+    els.beerDeleteBtn.classList.toggle("hidden", !beer);
+    els.beerDeleteBtn.disabled = Boolean(entryCount);
+    els.beerDeleteBtn.title = entryCount ? "Remove it from its competitions first" : "";
+    openModal(els.beerModal);
+  }
+
+  function openAddBeersModal(compId) {
+    const comp = state.competitions.find((c) => c.id === compId);
+    if (!comp) return;
+    els.addBeersCompId.value = String(compId);
+    els.addBeersModalTitle.textContent = `Add Beers to ${comp.name}`;
+    els.addBeersChecks.innerHTML = state.beers.length
+      ? state.beers
+          .map((b) => {
+            const entered = (b.entries || []).some((e) => e.competition_id === compId);
+            return `
+              <label class="${entered ? "is-disabled" : ""}">
+                <input type="checkbox" value="${b.id}" ${entered ? "checked disabled" : ""} />
+                <span><strong>${escapeHtml(b.name)}</strong>${b.bjcp_style ? ` <span class="muted-small">${escapeHtml(b.bjcp_style)}</span>` : ""}${entered ? ' <span class="muted-small">· entered</span>' : ""}</span>
+              </label>`;
+          })
+          .join("")
+      : `<span class="muted-small">No saved beers yet. Add one with + New beer.</span>`;
+    openModal(els.addBeersModal);
   }
 
   async function uploadFilesToEntry(entryId, fileList) {
@@ -858,7 +1075,101 @@
       importCompetition();
     });
     els.compDeliveryMethod.addEventListener("change", syncImportedDeadline);
-    document.getElementById("btnAddEntry").addEventListener("click", () => openEntryModal());
+    document.getElementById("btnAddBeer").addEventListener("click", () => openBeerModal());
+    els.entryBeer.addEventListener("change", fillEntryBeerFields);
+    els.addBeersNewBtn.addEventListener("click", () => {
+      const compId = Number(els.addBeersCompId.value);
+      closeModal(els.addBeersModal);
+      openBeerModal(null, compId);
+    });
+
+    els.beerForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runFormOnce(els.beerForm, saveBeerForm);
+    });
+
+    async function saveBeerForm() {
+      const id = els.beerId.value;
+      const compIds = [...els.beerCompChecks.querySelectorAll("input:checked:not(:disabled)")].map((i) =>
+        Number(i.value)
+      );
+      const payload = {
+        name: els.beerName.value,
+        bjcp_style: els.beerStyle.value,
+        batch_notes: els.beerBatchNotes.value,
+      };
+      try {
+        if (id) {
+          await apiRequest(`/api/beers/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          for (const compId of compIds) {
+            await apiRequest(`/api/competitions/${compId}/entries`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ beer_ids: [Number(id)] }),
+            });
+          }
+        } else {
+          const beer = await apiRequest("/api/beers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...payload, competition_ids: compIds }),
+          });
+          // Saved: a retry after an error must update this beer, not add a second one.
+          els.beerId.value = String(beer.id);
+        }
+        closeModal(els.beerModal);
+        await loadDashboard();
+        const added = compIds.length ? ` and entered in ${compIds.length} competition${compIds.length === 1 ? "" : "s"}` : "";
+        showToast(`${id ? "Beer updated" : "Beer added"}${added}.`);
+      } catch (err) {
+        await loadDashboard().catch(() => {});
+        showToast(err.message, true);
+      }
+    }
+
+    els.beerDeleteBtn.addEventListener("click", async () => {
+      const id = els.beerId.value;
+      if (!id || !window.confirm("Delete this beer?")) return;
+      try {
+        await apiRequest(`/api/beers/${id}`, { method: "DELETE" });
+        closeModal(els.beerModal);
+        await loadDashboard();
+        showToast("Beer deleted.");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    els.addBeersForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runFormOnce(els.addBeersForm, async () => {
+        const compId = els.addBeersCompId.value;
+        const beerIds = [...els.addBeersChecks.querySelectorAll("input:checked:not(:disabled)")].map((i) =>
+          Number(i.value)
+        );
+        if (!beerIds.length) {
+          closeModal(els.addBeersModal);
+          return;
+        }
+        try {
+          const res = await apiRequest(`/api/competitions/${compId}/entries`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ beer_ids: beerIds }),
+          });
+          closeModal(els.addBeersModal);
+          await loadDashboard();
+          const n = res.added_entry_ids.length;
+          showToast(`Added ${n} beer${n === 1 ? "" : "s"}.`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
     document.getElementById("btnBackup").addEventListener("click", () => openModal(els.backupModal));
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -873,19 +1184,9 @@
       });
     });
 
-    els.tabCompetitions.addEventListener("click", () => {
-      state.view = "competitions";
-      els.tabCompetitions.classList.add("active");
-      els.tabEntries.classList.remove("active");
-      renderAll();
-    });
-
-    els.tabEntries.addEventListener("click", () => {
-      state.view = "entries";
-      els.tabEntries.classList.add("active");
-      els.tabCompetitions.classList.remove("active");
-      renderAll();
-    });
+    els.tabCompetitions.addEventListener("click", () => setView("competitions"));
+    els.tabBeers.addEventListener("click", () => setView("beers"));
+    els.tabEntries.addEventListener("click", () => setView("entries"));
 
     els.filterSearch.addEventListener("input", (e) => {
       state.filters.search = e.target.value.trim();
@@ -924,10 +1225,7 @@
       if (!chip) return;
       state.filters.compStatus = chip.getAttribute("data-filter-status");
       els.filterCompStatus.value = state.filters.compStatus;
-      state.view = "competitions";
-      els.tabCompetitions.classList.add("active");
-      els.tabEntries.classList.remove("active");
-      renderAll();
+      setView("competitions");
     });
 
     [els.compShipDeadline, els.compPrepDays, els.compShipDays].forEach((input) => {
@@ -984,6 +1282,7 @@
 
     async function saveEntryForm() {
       const id = els.entryId.value;
+      const beerChoice = els.entryBeer.value;
       const payload = {
         competition_id: Number(els.entryCompetition.value),
         beer_name: els.entryBeerName.value,
@@ -995,6 +1294,28 @@
         judge_notes: els.entryJudgeNotes.value,
       };
       try {
+        if (beerChoice !== "new") {
+          payload.beer_id = Number(beerChoice);
+          const beer = state.beers.find((b) => b.id === payload.beer_id);
+          const fields = {
+            name: els.entryBeerName.value.trim(),
+            bjcp_style: els.entryStyle.value.trim(),
+            batch_notes: els.entryBatchNotes.value.trim(),
+          };
+          if (
+            beer &&
+            (beer.name !== fields.name ||
+              beer.bjcp_style !== fields.bjcp_style ||
+              beer.batch_notes !== fields.batch_notes)
+          ) {
+            await apiRequest(`/api/beers/${beer.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(fields),
+            });
+            Object.assign(beer, fields);
+          }
+        }
         let savedEntry;
         if (id) {
           savedEntry = await apiRequest(`/api/entries/${id}`, {
@@ -1013,6 +1334,13 @@
         // rather than create a second copy.
         els.entryId.value = String(savedEntry.id);
         els.entryModalTitle.textContent = "Edit Beer Entry";
+        if (beerChoice === "new" && savedEntry.beer_id) {
+          const opt = document.createElement("option");
+          opt.value = String(savedEntry.beer_id);
+          opt.textContent = savedEntry.beer_name;
+          els.entryBeer.appendChild(opt);
+          els.entryBeer.value = opt.value;
+        }
         if (els.entrySheetFiles.files.length) {
           try {
             await uploadFilesToEntry(savedEntry.id, els.entrySheetFiles.files);
@@ -1083,7 +1411,7 @@
           const comp = state.competitions.find((c) => c.id === compId);
           if (comp) openCompetitionModal(comp);
         } else if (action === "delete-comp") {
-          if (!window.confirm("Delete this competition and all linked entries & score sheets?")) return;
+          if (!window.confirm("Delete this competition with its entries, scores and score sheets? Your beers stay saved.")) return;
           await apiRequest(`/api/competitions/${compId}`, { method: "DELETE" });
           await loadDashboard();
           showToast("Competition deleted.");
@@ -1098,11 +1426,19 @@
           showToast("Competition status updated.");
         } else if (action === "add-entry-for-comp") {
           openEntryModal(null, compId);
+        } else if (action === "add-beers-for-comp") {
+          openAddBeersModal(compId);
+        } else if (action === "add-beer") {
+          openBeerModal();
+        } else if (action === "edit-beer") {
+          const beerId = Number(btn.getAttribute("data-beer-id"));
+          const beer = state.beers.find((b) => b.id === beerId);
+          if (beer) openBeerModal(beer);
         } else if (action === "edit-entry") {
           const entry = state.entries.find((en) => en.id === entryId);
           if (entry) openEntryModal(entry);
         } else if (action === "delete-entry") {
-          if (!window.confirm("Delete this entry and its attached score sheets?")) return;
+          if (!window.confirm("Remove this beer from the competition? Its status, score, notes and score sheets for this competition are deleted. The beer stays saved.")) return;
           await apiRequest(`/api/entries/${entryId}`, { method: "DELETE" });
           await loadDashboard();
           showToast("Entry deleted.");

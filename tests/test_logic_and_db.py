@@ -232,6 +232,50 @@ class TestLogicAndDb(unittest.TestCase):
                 self.assertEqual(len(comps), 1)
                 self.assertEqual(comps[0]["delivery_method"], "mail")
 
+    def test_duplicate_entries_migrate_to_shared_beers(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.db"
+            conn = sqlite3.connect(str(db_path))
+            conn.executescript(
+                """
+                CREATE TABLE competitions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                    shipping_deadline TEXT NOT NULL, created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL);
+                CREATE TABLE entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+                    beer_name TEXT NOT NULL, bjcp_style TEXT NOT NULL DEFAULT '',
+                    batch_notes TEXT NOT NULL DEFAULT '',
+                    entry_status TEXT NOT NULL DEFAULT 'Planned', score REAL,
+                    award TEXT NOT NULL DEFAULT 'None', judge_notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                INSERT INTO competitions VALUES (1, 'A', '2027-01-15', 'x', 'x'), (2, 'B', '2027-01-21', 'x', 'x');
+                INSERT INTO entries (competition_id, beer_name, bjcp_style, batch_notes, score, created_at, updated_at) VALUES
+                    (1, 'Kolsch', '5B - Kölsch', 'Batch 225', 38, 'x', 'x'),
+                    (2, 'kolsch ', '5B - Kölsch', 'Batch 225', NULL, 'x', 'x'),
+                    (1, 'Krampus', '9A - Doppelbock', 'Batch 232', NULL, 'x', 'x'),
+                    (2, 'Krampus', '9A - Doppelbock', 'Batch 240', NULL, 'x', 'x');
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            db.init_db(db_path)
+            db.init_db(db_path)  # a second start changes nothing
+            with db.get_connection(db_path) as dconn:
+                beers = db.fetch_all_beers(dconn)
+                entries = db.fetch_all_entries(dconn)
+            self.assertEqual([b["name"] for b in beers], ["Kolsch", "Krampus", "Krampus"])
+            self.assertEqual(len(entries), 4)
+            by_id = {e["id"]: e for e in entries}
+            self.assertEqual(by_id[1]["beer_id"], by_id[2]["beer_id"])
+            self.assertNotEqual(by_id[3]["beer_id"], by_id[4]["beer_id"])  # different batches
+            self.assertEqual(by_id[1]["score"], 38)
+            self.assertIsNone(by_id[2]["score"])
+
 
 if __name__ == "__main__":
     unittest.main()
