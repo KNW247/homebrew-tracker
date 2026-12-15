@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from app import db
+from app.config import Settings
 from app.logic import compute_competition_fields, compute_summary, validate_and_detect_upload
 
 
@@ -161,6 +162,35 @@ class TestLogicAndDb(unittest.TestCase):
         self.assertEqual(summary["total_awards"], 2)
         self.assertEqual(summary["award_counts"]["BOS"], 1)
         self.assertEqual(summary["score_sheet_count"], 1)
+
+    def test_stale_dotfile_lock_is_cleared_on_startup(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "hb.db"
+            db.init_db(db_path)
+            # Simulate a crash mid-write: the lock directory and a hot journal stay behind.
+            crashed = sqlite3.connect(f"file:{db_path}?vfs=unix-dotfile", uri=True)
+            crashed.execute("BEGIN IMMEDIATE")
+            crashed.execute(
+                "INSERT INTO competitions (name, shipping_deadline, created_at, updated_at) "
+                "VALUES ('Half-written', '2026-07-01', 'x', 'x')"
+            )
+            lock_path = Path(tmp) / "hb.db.lock"
+            self.assertTrue(lock_path.exists())
+
+            db.init_db(db_path)  # app restart
+
+            self.assertFalse(lock_path.exists())
+            with db.get_connection(db_path) as conn:
+                # The uncommitted insert was rolled back, not half-applied.
+                self.assertEqual(db.fetch_all_competitions(conn), [])
+            crashed.close()
+
+    def test_bad_timezone_falls_back_instead_of_crashing(self) -> None:
+        for tz in ("", "UTC0", "../etc", "Not/AZone"):
+            settings = Settings(Path("x.db"), Path("u"), 1, tz)
+            self.assertIsInstance(settings.today(), date)
 
     def test_delivery_method_migration_on_legacy_db(self) -> None:
         import sqlite3

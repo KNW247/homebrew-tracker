@@ -159,6 +159,21 @@
     return `${d} days left to ship`;
   }
 
+  // Run a form's save handler once at a time: a double click or a second Enter
+  // while the first request is in flight would otherwise save a duplicate.
+  async function runFormOnce(form, handler) {
+    if (form.dataset.busy === "1") return;
+    form.dataset.busy = "1";
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await handler();
+    } finally {
+      delete form.dataset.busy;
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
   function showToast(message, isError = false) {
     const el = document.createElement("div");
     el.className = `toast${isError ? " error" : ""}`;
@@ -919,8 +934,12 @@
       input.addEventListener("input", updateSchedulePreview);
     });
 
-    els.compForm.addEventListener("submit", async (e) => {
+    els.compForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      runFormOnce(els.compForm, saveCompetitionForm);
+    });
+
+    async function saveCompetitionForm() {
       const id = els.compId.value;
       const payload = {
         name: els.compName.value,
@@ -956,10 +975,14 @@
       } catch (err) {
         showToast(err.message, true);
       }
+    }
+
+    els.entryForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runFormOnce(els.entryForm, saveEntryForm);
     });
 
-    els.entryForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
+    async function saveEntryForm() {
       const id = els.entryId.value;
       const payload = {
         competition_id: Number(els.entryCompetition.value),
@@ -986,8 +1009,18 @@
             body: JSON.stringify(payload),
           });
         }
+        // The entry now exists, so a retry after a failed upload must update it
+        // rather than create a second copy.
+        els.entryId.value = String(savedEntry.id);
+        els.entryModalTitle.textContent = "Edit Beer Entry";
         if (els.entrySheetFiles.files.length) {
-          await uploadFilesToEntry(savedEntry.id, els.entrySheetFiles.files);
+          try {
+            await uploadFilesToEntry(savedEntry.id, els.entrySheetFiles.files);
+          } catch (err) {
+            await loadDashboard().catch(() => {});
+            showToast(`Entry saved, but the score sheet upload failed: ${err.message}`, true);
+            return;
+          }
         }
         closeModal(els.entryModal);
         await loadDashboard();
@@ -995,7 +1028,7 @@
       } catch (err) {
         showToast(err.message, true);
       }
-    });
+    }
 
     els.entryExistingSheets.addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-action]");

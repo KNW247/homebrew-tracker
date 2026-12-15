@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import shutil
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -10,6 +12,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 _DB_LOCK = threading.RLock()
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS competitions (
@@ -92,9 +96,32 @@ def get_connection(db_path: Path, vfs: str = "unix-dotfile") -> Iterator[sqlite3
             conn.close()
 
 
+def clear_stale_dotfile_lock(db_path: Path, vfs: str = "unix-dotfile") -> bool:
+    """Remove a lock left behind by a process that died while holding it.
+
+    The unix-dotfile VFS locks by creating ``<db>.lock`` and never cleans it up
+    after a crash, which leaves the database locked until it is removed by hand.
+    Only call this at startup, before any connection is opened: the app runs as
+    a single process, so nothing else can be holding the lock at that point.
+    Returns True if a stale lock was removed.
+    """
+    if vfs != "unix-dotfile":
+        return False
+    lock_path = db_path.with_name(db_path.name + ".lock")
+    if lock_path.is_dir() and not lock_path.is_symlink():
+        shutil.rmtree(lock_path)
+    elif lock_path.exists() or lock_path.is_symlink():
+        lock_path.unlink()
+    else:
+        return False
+    logger.warning("Removed stale SQLite lock %s left by an earlier crash", lock_path)
+    return True
+
+
 def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
     """Create schema tables, indexes, and apply lightweight column migrations."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    clear_stale_dotfile_lock(db_path, vfs)
     with get_connection(db_path, vfs=vfs) as conn:
         conn.executescript(SCHEMA_SQL)
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(competitions)").fetchall()}

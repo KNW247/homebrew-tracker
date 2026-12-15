@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import tempfile
 import uuid
 import zipfile
@@ -35,6 +36,15 @@ from app.logic import (
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+
+
+def _parse_strict_date(text: str) -> str:
+    """Accept only YYYY-MM-DD. date.fromisoformat alone also takes 20261201 and 2026-W50-1."""
+    if not _ISO_DATE_RE.fullmatch(text):
+        raise ValueError("Dates must use the YYYY-MM-DD format")
+    return date.fromisoformat(text).isoformat()
+
 
 class CompetitionPayload(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
@@ -57,9 +67,7 @@ class CompetitionPayload(BaseModel):
     @field_validator("shipping_deadline")
     @classmethod
     def _validate_shipping_date(cls, value: str) -> str:
-        text = value.strip()
-        date.fromisoformat(text)
-        return text
+        return _parse_strict_date(value.strip())
 
     @field_validator("judging_date", mode="before")
     @classmethod
@@ -67,9 +75,7 @@ class CompetitionPayload(BaseModel):
         if value is None:
             return ""
         text = str(value).strip()
-        if text:
-            date.fromisoformat(text)
-        return text
+        return _parse_strict_date(text) if text else ""
 
     @field_validator("delivery_method", mode="before")
     @classmethod

@@ -71,6 +71,24 @@ class TestApi(unittest.TestCase):
         self.assertEqual(res.status_code, 413)
         self.assertEqual(list(self.upload_dir.iterdir()), [])
 
+    def test_dates_must_be_yyyy_mm_dd(self) -> None:
+        for bad in ("20261201", "2026-W50-1", "2026-12-1"):
+            res = self.client.post(
+                "/api/competitions", json={"name": "Cup", "shipping_deadline": bad}
+            )
+            self.assertEqual(res.status_code, 422, bad)
+            res = self.client.post(
+                "/api/competitions",
+                json={"name": "Cup", "shipping_deadline": "2026-12-01", "judging_date": bad},
+            )
+            self.assertEqual(res.status_code, 422, bad)
+        res = self.client.post(
+            "/api/competitions",
+            json={"name": "Cup", "shipping_deadline": " 2026-12-01 ", "judging_date": ""},
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json()["shipping_deadline"], "2026-12-01")
+
 
 if __name__ == "__main__":
     unittest.main()
