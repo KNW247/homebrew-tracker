@@ -19,6 +19,8 @@
     editingEntrySheets: [],
     quickUploadEntryId: null,
     previewSheetId: null,
+    importedDeadlines: null,
+    importRequestId: 0,
   };
 
   const els = {
@@ -45,6 +47,10 @@
     compModalTitle: document.getElementById("compModalTitle"),
     compForm: document.getElementById("compForm"),
     compId: document.getElementById("compId"),
+    compImportBox: document.getElementById("compImportBox"),
+    compImportUrl: document.getElementById("compImportUrl"),
+    compImportStatus: document.getElementById("compImportStatus"),
+    btnImportComp: document.getElementById("btnImportComp"),
     compName: document.getElementById("compName"),
     compOrganizer: document.getElementById("compOrganizer"),
     compLocation: document.getElementById("compLocation"),
@@ -606,6 +612,12 @@
 
   function openCompetitionModal(comp = null) {
     els.compForm.reset();
+    state.importRequestId += 1; // ignore any import still in flight
+    state.importedDeadlines = null;
+    els.btnImportComp.disabled = false;
+    els.compImportStatus.textContent = "";
+    els.compImportStatus.classList.remove("error");
+    els.compImportBox.classList.toggle("hidden", Boolean(comp));
     if (comp) {
       els.compModalTitle.textContent = "Edit Competition";
       els.compId.value = String(comp.id);
@@ -630,6 +642,67 @@
     }
     updateSchedulePreview();
     openModal(els.compModal);
+  }
+
+  async function importCompetition() {
+    let url = els.compImportUrl.value.trim();
+    if (!url || els.btnImportComp.disabled) return;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = `https://${url}`;
+
+    const requestId = ++state.importRequestId;
+    els.btnImportComp.disabled = true;
+    els.compImportStatus.classList.remove("error");
+    els.compImportStatus.textContent = "Reading competition page...";
+    try {
+      const data = await apiRequest("/api/competitions/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      if (requestId !== state.importRequestId) return;
+
+      const fields = [
+        [els.compName, data.name],
+        [els.compOrganizer, data.organizer],
+        [els.compLocation, data.location],
+        [els.compWebsite, data.website_url],
+        [els.compShipDeadline, data.shipping_deadline],
+        [els.compJudgingDate, data.judging_date],
+        [els.compDeliveryMethod, data.delivery_method],
+        [els.compNotes, data.notes],
+      ];
+      for (const [el, value] of fields) {
+        if (value) el.value = value;
+      }
+      state.importedDeadlines = { mail: data.mail_deadline, dropoff: data.dropoff_deadline };
+      updateSchedulePreview();
+
+      const missing = [];
+      if (!data.name) missing.push("name");
+      if (!data.shipping_deadline) missing.push("deadline");
+      if (!data.judging_date) missing.push("judging date");
+      els.compImportStatus.textContent = missing.length
+        ? `Imported, but couldn't find: ${missing.join(", ")}. Check the details before saving.`
+        : "Imported. Check the details before saving.";
+    } catch (err) {
+      if (requestId !== state.importRequestId) return;
+      els.compImportStatus.classList.add("error");
+      els.compImportStatus.textContent = err.message;
+    } finally {
+      if (requestId === state.importRequestId) els.btnImportComp.disabled = false;
+    }
+  }
+
+  // After an import, follow the delivery method unless the deadline was edited by hand.
+  function syncImportedDeadline() {
+    const deadlines = state.importedDeadlines;
+    if (!deadlines) return;
+    const method = els.compDeliveryMethod.value;
+    const other = method === "mail" ? "dropoff" : "mail";
+    if (deadlines[method] && els.compShipDeadline.value === deadlines[other]) {
+      els.compShipDeadline.value = deadlines[method];
+      updateSchedulePreview();
+    }
   }
 
   function renderModalExistingSheets() {
@@ -763,6 +836,13 @@
     });
 
     document.getElementById("btnAddCompetition").addEventListener("click", () => openCompetitionModal());
+    els.btnImportComp.addEventListener("click", importCompetition);
+    els.compImportUrl.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault(); // Enter imports instead of submitting the form
+      importCompetition();
+    });
+    els.compDeliveryMethod.addEventListener("change", syncImportedDeadline);
     document.getElementById("btnAddEntry").addEventListener("click", () => openEntryModal());
     document.getElementById("btnBackup").addEventListener("click", () => openModal(els.backupModal));
 

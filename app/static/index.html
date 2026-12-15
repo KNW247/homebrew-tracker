@@ -107,6 +107,14 @@
       </div>
       <form id="compForm" class="modal-body">
         <input type="hidden" id="compId" />
+        <div id="compImportBox" class="import-box">
+          <label class="field">
+            <span>Import from competition website (optional)</span>
+            <input id="compImportUrl" class="input" type="text" inputmode="url" maxlength="500" placeholder="https://..." />
+          </label>
+          <button id="btnImportComp" class="btn btn-secondary" type="button">Import</button>
+          <p id="compImportStatus" class="import-status" aria-live="polite"></p>
+        </div>
         <div class="form-grid">
           <label class="field span-2">
             <span>Competition Name *</span>

@@ -630,6 +630,35 @@ body {
   grid-column: span 2;
 }
 
+.import-box {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.import-box.hidden {
+  display: none;
+}
+
+.import-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.import-status:empty {
+  display: none;
+}
+
+.import-status.error {
+  color: var(--danger);
+}
+
 .schedule-preview {
   background: var(--bg-elevated);
   border: 1px solid var(--border);

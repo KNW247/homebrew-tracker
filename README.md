@@ -4,13 +4,13 @@ Fast, lightweight web application for tracking homebrew beer competitions, prep/
 
 ## Stack
 
-- **Backend:** Python 3.12, FastAPI, Uvicorn, standard-library `sqlite3` (WAL mode)
+- **Backend:** Python 3.12, FastAPI, Uvicorn, standard-library `sqlite3` (rollback journal with the `unix-dotfile` VFS, so the database can live on a CIFS/NFS share)
 - **Frontend:** Vanilla HTML/CSS/JS (zero build step, zero external CDN dependencies)
 - **Container:** Docker + Docker Compose (`python:3.12-slim`)
 
 ## Data Model (SQLite)
 
-- `competitions`: `id`, `name`, `organizer`, `location`, `website_url`, `shipping_deadline`, `judging_date`, `prep_lead_days`, `ship_lead_days`, `manual_status` (`auto` | `shipped` | `judged`), `notes`, `created_at`, `updated_at`
+- `competitions`: `id`, `name`, `organizer`, `location`, `website_url`, `shipping_deadline`, `judging_date`, `prep_lead_days`, `ship_lead_days`, `delivery_method` (`mail` | `dropoff`), `manual_status` (`auto` | `shipped` | `judged`), `notes`, `created_at`, `updated_at`
 - `entries`: `id`, `competition_id` (FK -> `competitions.id` ON DELETE CASCADE), `beer_name`, `bjcp_style`, `batch_notes`, `entry_status` (`Planned` | `Brewing` | `Conditioning` | `Packaged` | `Shipped` | `Judged`), `score` (0–50), `award` (`None` | `1st` | `2nd` | `3rd` | `HM` | `BOS`), `judge_notes`, `created_at`, `updated_at`
 - `score_sheets`: `id`, `entry_id` (FK -> `entries.id` ON DELETE CASCADE), `original_filename`, `stored_filename`, `mime_type`, `size_bytes`, `uploaded_at`
 
@@ -28,12 +28,27 @@ Copy `.env.example` to `.env` if you want to customize settings:
 - `APP_PORT` (default `9999`)
 - `TZ` (default `America/Los_Angeles`)
 - `MAX_UPLOAD_MB` (default `15`)
+- `SQLITE_VFS` (default `unix-dotfile`)
 
 ## Running with Docker Compose
 
 ```bash
-mkdir -p data uploads
+# Both folders must be writable by UID/GID 1000
+mkdir -p /srv/homebrew-tracker/data /srv/homebrew-tracker/uploads
 docker compose up -d --build
+```
+
+## Importing a Competition
+
+In **+ Competition**, paste the competition's web address and choose **Import**. The form is filled in for review and nothing is saved until you choose **Save Competition**. This works best with BCOE&M sites. Other pages are read on a best-effort basis. Addresses on private networks are refused.
+
+API: `POST /api/competitions/import` with `{"url": "https://..."}`
+
+## Tests
+
+```bash
+pip install -r requirements.txt httpx
+python -m unittest discover -s tests
 ```
 
 ## Backups & Exports

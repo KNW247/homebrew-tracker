@@ -22,6 +22,7 @@ from starlette.background import BackgroundTask
 
 from app import db
 from app.config import Settings, load_settings
+from app.importer import import_competition_from_url
 from app.logic import (
     AWARDS,
     COMPETITION_MANUAL_STATUSES,
@@ -85,6 +86,10 @@ class CompetitionPayload(BaseModel):
         if val not in COMPETITION_MANUAL_STATUSES:
             raise ValueError(f"manual_status must be one of {COMPETITION_MANUAL_STATUSES}")
         return val
+
+
+class CompetitionImportPayload(BaseModel):
+    url: str = Field(..., min_length=1, max_length=500)
 
 
 class CompetitionStatusPayload(BaseModel):
@@ -239,6 +244,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             comp = db.fetch_competition(conn, comp_id)
         return compute_competition_fields(comp, [], settings.today())  # type: ignore[arg-type]
 
+    @application.post("/api/competitions/import")
+    def import_competition(payload: CompetitionImportPayload) -> dict[str, Any]:
+        """Parse a competition web page into form fields. Nothing is saved."""
+        try:
+            return import_competition_from_url(payload.url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @application.put("/api/competitions/{comp_id}")
     def update_competition(comp_id: int, payload: CompetitionPayload) -> dict[str, Any]:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
@@ -320,6 +333,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="No files provided")
 
         saved_temp_files: list[tuple[Path, str, str, str, int]] = []
+        written_paths: list[Path] = []
         max_bytes = settings.max_upload_bytes
 
         try:
@@ -344,6 +358,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                         detail=f"File exceeds maximum size of {settings.max_upload_mb} MB",
                     )
 
+                written_paths.append(dest_path)
                 with dest_path.open("wb") as out_file:
                     out_file.write(first_chunk)
                     while True:
@@ -362,7 +377,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                     (dest_path, original_name, stored_name, mime_type, total_size)
                 )
         except Exception:
-            for path, *_ in saved_temp_files:
+            for path in written_paths:
                 path.unlink(missing_ok=True)
             raise
         finally:
@@ -408,14 +423,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Score sheet file missing from storage")
 
         disposition = "attachment" if download else "inline"
-        safe_name = sheet["original_filename"].replace('"', "_")
         return FileResponse(
             path=file_path,
             media_type=sheet["mime_type"],
-            headers={
-                "Content-Disposition": f'{disposition}; filename="{safe_name}"',
-                "X-Content-Type-Options": "nosniff",
-            },
+            filename=sheet["original_filename"],
+            content_disposition_type=disposition,
+            headers={"X-Content-Type-Options": "nosniff"},
         )
 
     @application.delete("/api/score-sheets/{sheet_id}")
