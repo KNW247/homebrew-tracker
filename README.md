@@ -25,7 +25,7 @@ On the Docker host (`/srv/homebrew-tracker`):
 
 Copy `.env.example` to `.env` if you want to customize settings:
 
-- `APP_PORT` (default `8080`)
+- `APP_PORT` (default `9999`)
 - `TZ` (default `America/Los_Angeles`)
 - `MAX_UPLOAD_MB` (default `15`)
 
