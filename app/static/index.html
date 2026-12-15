@@ -141,7 +141,14 @@
             <input id="compShipDays" class="input" type="number" min="0" max="365" value="5" required />
           </label>
           <div id="compSchedulePreview" class="schedule-preview span-2"></div>
-          <label class="field span-2">
+          <label class="field">
+            <span>Entry Submission Method</span>
+            <select id="compDeliveryMethod" class="input">
+              <option value="mail">Mail / Ship</option>
+              <option value="dropoff">Drop-off</option>
+            </select>
+          </label>
+          <label class="field">
             <span>Status Mode</span>
             <select id="compManualStatus" class="input">
               <option value="auto">Auto (calculated from dates &amp; entry statuses)</option>

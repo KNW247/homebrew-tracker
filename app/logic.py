@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 COMPETITION_MANUAL_STATUSES = ("auto", "shipped", "judged")
+DELIVERY_METHODS = ("mail", "dropoff")
 ENTRY_STATUSES = ("Planned", "Brewing", "Conditioning", "Packaged", "Shipped", "Judged")
 AWARDS = ("None", "1st", "2nd", "3rd", "HM", "BOS")
 COMPETITION_BADGES = ("Prep Soon", "Pack & Ship", "Shipped", "Judged", "Overdue", "Upcoming")

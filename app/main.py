@@ -25,6 +25,7 @@ from app.config import Settings, load_settings
 from app.logic import (
     AWARDS,
     COMPETITION_MANUAL_STATUSES,
+    DELIVERY_METHODS,
     ENTRY_STATUSES,
     compute_competition_fields,
     compute_summary,
@@ -43,6 +44,7 @@ class CompetitionPayload(BaseModel):
     judging_date: str = ""
     prep_lead_days: int = Field(default=28, ge=0, le=365)
     ship_lead_days: int = Field(default=5, ge=0, le=365)
+    delivery_method: str = Field(default="mail")
     manual_status: str = Field(default="auto")
     notes: str = Field(default="", max_length=4000)
 
@@ -67,6 +69,14 @@ class CompetitionPayload(BaseModel):
         if text:
             date.fromisoformat(text)
         return text
+
+    @field_validator("delivery_method", mode="before")
+    @classmethod
+    def _validate_delivery_method(cls, value: Any) -> str:
+        val = "mail" if value is None else str(value).strip().lower().replace("-", "").replace(" ", "")
+        if val not in DELIVERY_METHODS:
+            raise ValueError(f"delivery_method must be one of {DELIVERY_METHODS}")
+        return val
 
     @field_validator("manual_status")
     @classmethod
@@ -439,6 +449,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             [
                 "entry_id",
                 "competition_name",
+                "delivery_method",
                 "shipping_deadline",
                 "judging_date",
                 "competition_status",
@@ -459,6 +470,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 [
                     entry["id"],
                     comp.get("name", entry.get("competition_name", "")),
+                    comp.get("delivery_method", "mail"),
                     comp.get("shipping_deadline", ""),
                     comp.get("judging_date", ""),
                     comp.get("status", ""),

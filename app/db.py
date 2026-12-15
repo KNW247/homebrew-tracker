@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS competitions (
     judging_date TEXT NOT NULL DEFAULT '',
     prep_lead_days INTEGER NOT NULL DEFAULT 28,
     ship_lead_days INTEGER NOT NULL DEFAULT 5,
+    delivery_method TEXT NOT NULL DEFAULT 'mail',
     manual_status TEXT NOT NULL DEFAULT 'auto',
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -92,10 +93,15 @@ def get_connection(db_path: Path, vfs: str = "unix-dotfile") -> Iterator[sqlite3
 
 
 def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
-    """Create schema tables and indexes if needed."""
+    """Create schema tables, indexes, and apply lightweight column migrations."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with get_connection(db_path, vfs=vfs) as conn:
         conn.executescript(SCHEMA_SQL)
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(competitions)").fetchall()}
+        if "delivery_method" not in cols:
+            conn.execute(
+                "ALTER TABLE competitions ADD COLUMN delivery_method TEXT NOT NULL DEFAULT 'mail'"
+            )
 
 
 def create_sqlite_backup(db_path: Path, dest_path: Path, vfs: str = "unix-dotfile") -> None:
@@ -129,8 +135,8 @@ def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
         INSERT INTO competitions (
             name, organizer, location, website_url,
             shipping_deadline, judging_date, prep_lead_days, ship_lead_days,
-            manual_status, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            delivery_method, manual_status, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data["name"],
@@ -141,6 +147,7 @@ def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
             data["judging_date"],
             data["prep_lead_days"],
             data["ship_lead_days"],
+            data.get("delivery_method", "mail"),
             data["manual_status"],
             data["notes"],
             now,
@@ -157,7 +164,7 @@ def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, A
         UPDATE competitions
         SET name = ?, organizer = ?, location = ?, website_url = ?,
             shipping_deadline = ?, judging_date = ?, prep_lead_days = ?, ship_lead_days = ?,
-            manual_status = ?, notes = ?, updated_at = ?
+            delivery_method = ?, manual_status = ?, notes = ?, updated_at = ?
         WHERE id = ?
         """,
         (
@@ -169,6 +176,7 @@ def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, A
             data["judging_date"],
             data["prep_lead_days"],
             data["ship_lead_days"],
+            data.get("delivery_method", "mail"),
             data["manual_status"],
             data["notes"],
             now,

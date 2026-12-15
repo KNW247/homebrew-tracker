@@ -53,6 +53,7 @@
     compJudgingDate: document.getElementById("compJudgingDate"),
     compPrepDays: document.getElementById("compPrepDays"),
     compShipDays: document.getElementById("compShipDays"),
+    compDeliveryMethod: document.getElementById("compDeliveryMethod"),
     compManualStatus: document.getElementById("compManualStatus"),
     compNotes: document.getElementById("compNotes"),
     compSchedulePreview: document.getElementById("compSchedulePreview"),
@@ -132,6 +133,10 @@
       Upcoming: "badge-upcoming",
     };
     return map[status] || "badge-upcoming";
+  }
+
+  function formatDeliveryMethod(method) {
+    return method === "dropoff" ? "Drop-off" : "Mail";
   }
 
   function formatCountdown(comp) {
@@ -282,6 +287,7 @@
         entry.competition_name,
         comp ? comp.location : "",
         comp ? comp.organizer : "",
+        comp ? formatDeliveryMethod(comp.delivery_method) : "",
       ]
         .join(" ")
         .toLowerCase();
@@ -299,7 +305,13 @@
 
     if (f.search) {
       const q = f.search.toLowerCase();
-      const compHay = [comp.name, comp.organizer, comp.location, comp.notes].join(" ").toLowerCase();
+      const compHay = [
+        comp.name,
+        comp.organizer,
+        comp.location,
+        comp.notes,
+        formatDeliveryMethod(comp.delivery_method),
+      ].join(" ").toLowerCase();
       if (!compHay.includes(q) && filteredEntriesForComp.length === 0) return false;
     }
     return true;
@@ -472,6 +484,8 @@
               <button class="btn btn-secondary btn-sm" type="button" data-action="add-entry-for-comp" data-comp-id="${comp.id}">+ Add Beer Entry</button>
             </div>`;
 
+        const deliveryLabel = formatDeliveryMethod(comp.delivery_method);
+        const isDropoff = comp.delivery_method === "dropoff";
         return `
           <article class="comp-card">
             <div class="comp-header">
@@ -479,6 +493,7 @@
                 <div class="comp-title-row">
                   <h2 class="comp-title">${escapeHtml(comp.name)}</h2>
                   <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(comp.status)}</span>
+                  <span class="badge badge-upcoming">${escapeHtml(deliveryLabel)}</span>
                   <span class="muted-small">${escapeHtml(formatCountdown(comp))}</span>
                 </div>
                 ${metaItems ? `<div class="comp-meta">${metaItems}</div>` : ""}
@@ -496,11 +511,11 @@
                 <span>${escapeHtml(formatDate(comp.prep_date))}</span>
               </div>
               <div class="date-pill">
-                <strong>Pack &amp; Ship (${comp.ship_lead_days}d lead)</strong>
+                <strong>${isDropoff ? "Target Drop-off" : "Pack &amp; Ship"} (${comp.ship_lead_days}d lead)</strong>
                 <span>${escapeHtml(formatDate(comp.target_ship_date))}</span>
               </div>
               <div class="date-pill">
-                <strong>Shipping Deadline</strong>
+                <strong>${isDropoff ? "Drop-off Deadline" : "Shipping Deadline"}</strong>
                 <span>${escapeHtml(formatDate(comp.shipping_deadline))}</span>
               </div>
               <div class="date-pill">
@@ -602,6 +617,7 @@
       els.compJudgingDate.value = comp.judging_date || "";
       els.compPrepDays.value = String(comp.prep_lead_days);
       els.compShipDays.value = String(comp.ship_lead_days);
+      els.compDeliveryMethod.value = comp.delivery_method || "mail";
       els.compManualStatus.value = comp.manual_status || "auto";
       els.compNotes.value = comp.notes || "";
     } else {
@@ -609,6 +625,7 @@
       els.compId.value = "";
       els.compPrepDays.value = "28";
       els.compShipDays.value = "5";
+      els.compDeliveryMethod.value = "mail";
       els.compManualStatus.value = "auto";
     }
     updateSchedulePreview();
@@ -834,6 +851,7 @@
         judging_date: els.compJudgingDate.value,
         prep_lead_days: Number(els.compPrepDays.value),
         ship_lead_days: Number(els.compShipDays.value),
+        delivery_method: els.compDeliveryMethod.value,
         manual_status: els.compManualStatus.value,
         notes: els.compNotes.value,
       };

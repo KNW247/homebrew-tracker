@@ -97,6 +97,7 @@ class TestLogicAndDb(unittest.TestCase):
                         "judging_date": "2026-06-20",
                         "prep_lead_days": 30,
                         "ship_lead_days": 5,
+                        "delivery_method": "dropoff",
                         "manual_status": "auto",
                         "notes": "2 bottles 12oz",
                     },
@@ -128,6 +129,7 @@ class TestLogicAndDb(unittest.TestCase):
                 entries = db.fetch_all_entries(conn)
                 sheets = db.fetch_all_score_sheets(conn)
                 self.assertEqual(len(comps), 1)
+                self.assertEqual(comps[0]["delivery_method"], "dropoff")
                 self.assertEqual(len(entries), 1)
                 self.assertEqual(len(sheets), 1)
 
@@ -159,6 +161,46 @@ class TestLogicAndDb(unittest.TestCase):
         self.assertEqual(summary["total_awards"], 2)
         self.assertEqual(summary["award_counts"]["BOS"], 1)
         self.assertEqual(summary["score_sheet_count"], 1)
+
+    def test_delivery_method_migration_on_legacy_db(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.db"
+            conn = sqlite3.connect(str(db_path))
+            conn.execute(
+                """
+                CREATE TABLE competitions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    organizer TEXT NOT NULL DEFAULT '',
+                    location TEXT NOT NULL DEFAULT '',
+                    website_url TEXT NOT NULL DEFAULT '',
+                    shipping_deadline TEXT NOT NULL,
+                    judging_date TEXT NOT NULL DEFAULT '',
+                    prep_lead_days INTEGER NOT NULL DEFAULT 28,
+                    ship_lead_days INTEGER NOT NULL DEFAULT 5,
+                    manual_status TEXT NOT NULL DEFAULT 'auto',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO competitions (name, shipping_deadline, created_at, updated_at)
+                VALUES ('Legacy Comp', '2026-07-01', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            db.init_db(db_path)
+            with db.get_connection(db_path) as dconn:
+                comps = db.fetch_all_competitions(dconn)
+                self.assertEqual(len(comps), 1)
+                self.assertEqual(comps[0]["delivery_method"], "mail")
 
 
 if __name__ == "__main__":
