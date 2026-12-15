@@ -43,5 +43,14 @@ class TestBjcpStyleList(unittest.TestCase):
         self.assertEqual(len(self.values), len(set(self.values)))
 
 
+class TestCalendarTab(unittest.TestCase):
+    def test_calendar_tab_is_wired_up(self) -> None:
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        js = (INDEX_HTML.parent / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="tabCalendar"', html)
+        self.assertIn('setView("calendar")', js)
+        self.assertIn("function renderCalendarView", js)
+
+
 if __name__ == "__main__":
     unittest.main()
