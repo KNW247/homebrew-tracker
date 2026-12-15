@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+_DB_LOCK = threading.RLock()
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS competitions (
@@ -59,6 +62,13 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def _open_sqlite(db_path: Path, vfs: str = "unix-dotfile") -> sqlite3.Connection:
+    if vfs:
+        uri = f"file:{db_path.resolve().as_posix()}?vfs={vfs}"
+        return sqlite3.connect(uri, uri=True, check_same_thread=False)
+    return sqlite3.connect(str(db_path), check_same_thread=False)
+
+
 def _configure_connection(conn: sqlite3.Connection) -> None:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -66,37 +76,38 @@ def _configure_connection(conn: sqlite3.Connection) -> None:
 
 
 @contextmanager
-def get_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+def get_connection(db_path: Path, vfs: str = "unix-dotfile") -> Iterator[sqlite3.Connection]:
     """Open a configured SQLite connection with automatic commit/rollback."""
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    try:
-        _configure_connection(conn)
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    with _DB_LOCK:
+        conn = _open_sqlite(db_path, vfs=vfs)
+        try:
+            _configure_connection(conn)
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
-def init_db(db_path: Path) -> None:
-    """Initialize SQLite WAL mode and create schema tables if needed."""
+def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
+    """Create schema tables and indexes if needed."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    with get_connection(db_path) as conn:
-        conn.execute("PRAGMA journal_mode = WAL;")
+    with get_connection(db_path, vfs=vfs) as conn:
         conn.executescript(SCHEMA_SQL)
 
 
-def create_sqlite_backup(db_path: Path, dest_path: Path) -> None:
+def create_sqlite_backup(db_path: Path, dest_path: Path, vfs: str = "unix-dotfile") -> None:
     """Create a consistent online backup of the SQLite database."""
-    src = sqlite3.connect(str(db_path), check_same_thread=False)
-    dst = sqlite3.connect(str(dest_path), check_same_thread=False)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
+    with _DB_LOCK:
+        src = _open_sqlite(db_path, vfs=vfs)
+        dst = sqlite3.connect(str(dest_path), check_same_thread=False)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
 
 
 def fetch_all_competitions(conn: sqlite3.Connection) -> list[dict[str, Any]]:

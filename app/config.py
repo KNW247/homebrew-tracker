@@ -17,6 +17,7 @@ class Settings:
     upload_dir: Path
     max_upload_mb: int
     timezone: str
+    sqlite_vfs: str = "unix-dotfile"
 
     @property
     def max_upload_bytes(self) -> int:
@@ -45,9 +46,11 @@ def load_settings() -> Settings:
     except ValueError:
         max_upload_mb = 15
     timezone = os.environ.get("TZ", "America/Los_Angeles")
+    sqlite_vfs = os.environ.get("SQLITE_VFS", "unix-dotfile").strip()
     return Settings(
         db_path=db_path,
         upload_dir=upload_dir,
         max_upload_mb=max_upload_mb,
         timezone=timezone,
+        sqlite_vfs=sqlite_vfs,
     )

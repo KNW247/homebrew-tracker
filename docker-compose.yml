@@ -13,6 +13,7 @@ services:
       DB_PATH: /app/data/homebrew.db
       UPLOAD_DIR: /app/uploads
       MAX_UPLOAD_MB: "${MAX_UPLOAD_MB:-15}"
+      SQLITE_VFS: "${SQLITE_VFS:-unix-dotfile}"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads

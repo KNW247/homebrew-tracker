@@ -136,7 +136,7 @@ def _unlink_stored_files(upload_dir: Path, filenames: list[str]) -> None:
 
 def _load_full_state(settings: Settings) -> dict[str, Any]:
     today = settings.today()
-    with db.get_connection(settings.db_path) as conn:
+    with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
         raw_comps = db.fetch_all_competitions(conn)
         raw_entries = db.fetch_all_entries(conn)
         raw_sheets = db.fetch_all_score_sheets(conn)
@@ -186,7 +186,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         settings.ensure_dirs()
-        db.init_db(settings.db_path)
+        db.init_db(settings.db_path, settings.sqlite_vfs)
         yield
 
     application = FastAPI(title="Homebrew Competition Tracker", version="1.0.0", lifespan=lifespan)
@@ -224,14 +224,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.post("/api/competitions", status_code=201)
     def create_competition(payload: CompetitionPayload) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             comp_id = db.insert_competition(conn, payload.model_dump())
             comp = db.fetch_competition(conn, comp_id)
         return compute_competition_fields(comp, [], settings.today())  # type: ignore[arg-type]
 
     @application.put("/api/competitions/{comp_id}")
     def update_competition(comp_id: int, payload: CompetitionPayload) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.update_competition(conn, comp_id, payload.model_dump()):
                 raise HTTPException(status_code=404, detail="Competition not found")
         state = _load_full_state(settings)
@@ -242,7 +242,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.patch("/api/competitions/{comp_id}/status")
     def patch_competition_status(comp_id: int, payload: CompetitionStatusPayload) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.update_competition_status(conn, comp_id, payload.manual_status):
                 raise HTTPException(status_code=404, detail="Competition not found")
         state = _load_full_state(settings)
@@ -253,7 +253,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.delete("/api/competitions/{comp_id}")
     def delete_competition(comp_id: int) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             deleted, stored_files = db.delete_competition(conn, comp_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Competition not found")
@@ -266,7 +266,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.post("/api/entries", status_code=201)
     def create_entry(payload: EntryPayload) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.fetch_competition(conn, payload.competition_id):
                 raise HTTPException(status_code=404, detail="Competition not found")
             entry_id = db.insert_entry(conn, payload.model_dump())
@@ -277,7 +277,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.put("/api/entries/{entry_id}")
     def update_entry(entry_id: int, payload: EntryPayload) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.fetch_competition(conn, payload.competition_id):
                 raise HTTPException(status_code=404, detail="Competition not found")
             if not db.update_entry(conn, entry_id, payload.model_dump()):
@@ -290,7 +290,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.delete("/api/entries/{entry_id}")
     def delete_entry(entry_id: int) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             deleted, stored_files = db.delete_entry(conn, entry_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Entry not found")
@@ -302,7 +302,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         entry_id: int,
         files: list[UploadFile] = File(...),
     ) -> list[dict[str, Any]]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.fetch_entry(conn, entry_id):
                 raise HTTPException(status_code=404, detail="Entry not found")
 
@@ -361,7 +361,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
         created: list[dict[str, Any]] = []
         try:
-            with db.get_connection(settings.db_path) as conn:
+            with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
                 for _path, original_name, stored_name, mime_type, total_size in saved_temp_files:
                     sheet = db.insert_score_sheet(
                         conn,
@@ -387,7 +387,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.get("/api/score-sheets/{sheet_id}")
     def get_score_sheet(sheet_id: int, download: bool = Query(default=False)) -> FileResponse:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             sheet = db.fetch_score_sheet(conn, sheet_id)
         if not sheet:
             raise HTTPException(status_code=404, detail="Score sheet not found")
@@ -410,7 +410,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.delete("/api/score-sheets/{sheet_id}")
     def delete_score_sheet(sheet_id: int) -> dict[str, Any]:
-        with db.get_connection(settings.db_path) as conn:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             stored_filename = db.delete_score_sheet(conn, sheet_id)
         if not stored_filename:
             raise HTTPException(status_code=404, detail="Score sheet not found")
@@ -489,7 +489,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         db_snap = tmp_dir / "homebrew.db"
         zip_path = tmp_dir / f"homebrew-tracker-backup-{stamp}.zip"
 
-        db.create_sqlite_backup(settings.db_path, db_snap)
+        db.create_sqlite_backup(settings.db_path, db_snap, settings.sqlite_vfs)
 
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.write(db_snap, arcname="data/homebrew.db")
