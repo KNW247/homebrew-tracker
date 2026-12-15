@@ -304,7 +304,10 @@
       <form id="addBeersForm" class="modal-body">
         <input type="hidden" id="addBeersCompId" />
         <div id="addBeersChecks" class="check-list"></div>
-        <button id="addBeersNewBtn" class="btn btn-ghost btn-sm" type="button">+ New beer</button>
+        <div class="row-actions">
+          <button id="addBeersNewBtn" class="btn btn-ghost btn-sm" type="button">+ New beer</button>
+          <button id="addBeersAllBtn" class="btn btn-ghost btn-sm" type="button">Select all beers</button>
+        </div>
         <div class="modal-footer">
           <button class="btn btn-ghost" data-close-modal="addBeersModal" type="button">Cancel</button>
           <button class="btn btn-primary" type="submit">Add to Competition</button>

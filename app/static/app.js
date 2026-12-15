@@ -105,6 +105,7 @@
     addBeersCompId: document.getElementById("addBeersCompId"),
     addBeersChecks: document.getElementById("addBeersChecks"),
     addBeersNewBtn: document.getElementById("addBeersNewBtn"),
+    addBeersAllBtn: document.getElementById("addBeersAllBtn"),
     quickSheetInput: document.getElementById("quickSheetInput"),
     toastContainer: document.getElementById("toastContainer"),
   };
@@ -976,6 +977,17 @@
     openModal(els.beerModal);
   }
 
+  // "Select all" ticks every beer not yet in the competition; once all are ticked it clears them.
+  function addBeersOpenBoxes() {
+    return [...els.addBeersChecks.querySelectorAll("input:not(:disabled)")];
+  }
+
+  function syncAddBeersAllBtn() {
+    const boxes = addBeersOpenBoxes();
+    els.addBeersAllBtn.classList.toggle("hidden", boxes.length === 0);
+    els.addBeersAllBtn.textContent = boxes.length && boxes.every((b) => b.checked) ? "Clear all" : "Select all beers";
+  }
+
   function openAddBeersModal(compId) {
     const comp = state.competitions.find((c) => c.id === compId);
     if (!comp) return;
@@ -993,6 +1005,7 @@
           })
           .join("")
       : `<span class="muted-small">No saved beers yet. Add one with + New beer.</span>`;
+    syncAddBeersAllBtn();
     openModal(els.addBeersModal);
   }
 
@@ -1077,6 +1090,13 @@
     els.compDeliveryMethod.addEventListener("change", syncImportedDeadline);
     document.getElementById("btnAddBeer").addEventListener("click", () => openBeerModal());
     els.entryBeer.addEventListener("change", fillEntryBeerFields);
+    els.addBeersAllBtn.addEventListener("click", () => {
+      const boxes = addBeersOpenBoxes();
+      const check = !boxes.every((b) => b.checked);
+      for (const box of boxes) box.checked = check;
+      syncAddBeersAllBtn();
+    });
+    els.addBeersChecks.addEventListener("change", syncAddBeersAllBtn);
     els.addBeersNewBtn.addEventListener("click", () => {
       const compId = Number(els.addBeersCompId.value);
       closeModal(els.addBeersModal);
