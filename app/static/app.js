@@ -545,6 +545,11 @@
               <div class="comp-actions">
                 ${statusButtons}
                 <button class="btn btn-secondary btn-sm" type="button" data-action="add-beers-for-comp" data-comp-id="${comp.id}">+ Add Beers</button>
+                ${
+                  comp.entry_count
+                    ? `<button class="btn btn-ghost btn-sm" type="button" data-action="remove-all-entries" data-comp-id="${comp.id}">Remove All Beers</button>`
+                    : ""
+                }
                 <button class="btn btn-ghost btn-sm" type="button" data-action="edit-comp" data-comp-id="${comp.id}">Edit</button>
                 <button class="btn btn-danger btn-sm" type="button" data-action="delete-comp" data-comp-id="${comp.id}">Delete</button>
               </div>
@@ -1446,6 +1451,22 @@
           showToast("Competition status updated.");
         } else if (action === "add-entry-for-comp") {
           openEntryModal(null, compId);
+        } else if (action === "remove-all-entries") {
+          const comp = state.competitions.find((c) => c.id === compId);
+          const compEntries = state.entries.filter((en) => en.competition_id === compId);
+          if (!comp || !compEntries.length) return;
+          const n = compEntries.length;
+          const sheets = compEntries.reduce((sum, en) => sum + (en.score_sheets || []).length, 0);
+          const sheetText = sheets ? `, and ${sheets} score sheet${sheets === 1 ? "" : "s"}` : "";
+          const ok = window.confirm(
+            `Remove all ${n} beer${n === 1 ? "" : "s"} from ${comp.name}?\n\n` +
+              `Their status, scores, awards, judge notes${sheetText} for this competition are deleted. ` +
+              "The beers stay saved."
+          );
+          if (!ok) return;
+          const res = await apiRequest(`/api/competitions/${compId}/entries`, { method: "DELETE" });
+          await loadDashboard();
+          showToast(`Removed ${res.removed_entries} beer${res.removed_entries === 1 ? "" : "s"} from ${comp.name}.`);
         } else if (action === "add-beers-for-comp") {
           openAddBeersModal(compId);
         } else if (action === "add-beer") {

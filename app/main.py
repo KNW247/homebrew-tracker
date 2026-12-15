@@ -423,6 +423,16 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 added.append(db.insert_entry(conn, {"competition_id": comp_id, "beer_id": beer_id}))
         return {"added_entry_ids": added, "skipped": len(set(payload.beer_ids)) - len(added)}
 
+    @application.delete("/api/competitions/{comp_id}/entries")
+    def remove_all_competition_entries(comp_id: int) -> dict[str, Any]:
+        """Take every beer out of a competition. The beers stay saved."""
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            if not db.fetch_competition(conn, comp_id):
+                raise HTTPException(status_code=404, detail="Competition not found")
+            removed, stored_files = db.delete_competition_entries(conn, comp_id)
+        _unlink_stored_files(settings.upload_dir, stored_files)
+        return {"removed_entries": removed, "removed_files": len(stored_files)}
+
     @application.post("/api/entries", status_code=201)
     def create_entry(payload: EntryPayload) -> dict[str, Any]:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:

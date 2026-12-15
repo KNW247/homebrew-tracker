@@ -135,6 +135,26 @@ class TestApi(unittest.TestCase):
             self.client.delete(f"/api/entries/{e['id']}")
         self.assertEqual(self.client.delete(f"/api/beers/{beer['id']}").status_code, 200)
 
+    def test_remove_all_entries_keeps_beers(self) -> None:
+        cup, fest = self._comp("Cup"), self._comp("Fest")
+        beer = self.client.post(
+            "/api/beers", json={"name": "Kolsch", "competition_ids": [cup, fest]}
+        ).json()
+        self.client.post("/api/beers", json={"name": "Spezzy", "competition_ids": [cup]})
+        cup_entry = next(e for e in beer["entries"] if e["competition_id"] == cup)
+        self.client.post(
+            f"/api/entries/{cup_entry['entry_id']}/score-sheets",
+            files={"files": ("sheet.pdf", b"%PDF-1.7")},
+        )
+
+        res = self.client.delete(f"/api/competitions/{cup}/entries")
+        self.assertEqual(res.json(), {"removed_entries": 2, "removed_files": 1})
+        self.assertEqual(list(self.upload_dir.iterdir()), [])
+        entries = self.client.get("/api/entries").json()
+        self.assertEqual([e["competition_id"] for e in entries], [fest])
+        self.assertEqual(len(self.client.get("/api/beers").json()), 2)
+        self.assertEqual(self.client.delete("/api/competitions/999/entries").status_code, 404)
+
     def test_entry_with_beer_name_still_creates_a_beer(self) -> None:
         self._entry_id()
         beers = self.client.get("/api/beers").json()
