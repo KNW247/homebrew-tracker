@@ -18,7 +18,7 @@
       </div>
       <div class="topbar-actions">
         <button id="btnAddCompetition" class="btn btn-primary" type="button">+ Competition</button>
-        <button id="btnAddEntry" class="btn btn-secondary" type="button">+ Entry</button>
+        <button id="btnAddBeer" class="btn btn-secondary" type="button">+ Beer</button>
         <button id="btnBackup" class="btn btn-ghost" type="button">Export / Backup</button>
         <button id="btnTheme" class="btn btn-ghost btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
       </div>
@@ -52,6 +52,7 @@
     <section class="toolbar">
       <div class="view-tabs" role="tablist" aria-label="View mode">
         <button id="tabCompetitions" class="tab-btn active" role="tab" aria-selected="true" type="button">Competitions</button>
+        <button id="tabBeers" class="tab-btn" role="tab" aria-selected="false" type="button">Beers</button>
         <button id="tabEntries" class="tab-btn" role="tab" aria-selected="false" type="button">All Entries</button>
       </div>
 
@@ -107,6 +108,14 @@
       </div>
       <form id="compForm" class="modal-body">
         <input type="hidden" id="compId" />
+        <div id="compImportBox" class="import-box">
+          <label class="field">
+            <span>Import from competition website (optional)</span>
+            <input id="compImportUrl" class="input" type="text" inputmode="url" maxlength="500" placeholder="https://..." />
+          </label>
+          <button id="btnImportComp" class="btn btn-secondary" type="button">Import</button>
+          <p id="compImportStatus" class="import-status" aria-live="polite"></p>
+        </div>
         <div class="form-grid">
           <label class="field span-2">
             <span>Competition Name *</span>
@@ -179,10 +188,15 @@
       <form id="entryForm" class="modal-body">
         <input type="hidden" id="entryId" />
         <div class="form-grid">
-          <label class="field span-2">
+          <label class="field">
             <span>Competition *</span>
             <select id="entryCompetition" class="input" required></select>
           </label>
+          <label class="field">
+            <span>Beer *</span>
+            <select id="entryBeer" class="input" required></select>
+          </label>
+          <p id="entryBeerHint" class="field-hint span-2"></p>
           <label class="field">
             <span>Beer Name *</span>
             <input id="entryBeerName" class="input" type="text" required maxlength="200" placeholder="e.g. Cedar Creek Pilsner" />
@@ -243,6 +257,65 @@
     </div>
   </div>
 
+  <!-- Beer Modal -->
+  <div id="beerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="beerModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="beerModalTitle">Add Beer</h2>
+        <button class="btn-close" data-close-modal="beerModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="beerForm" class="modal-body">
+        <input type="hidden" id="beerId" />
+        <div class="form-grid">
+          <label class="field">
+            <span>Beer Name *</span>
+            <input id="beerName" class="input" type="text" required maxlength="200" placeholder="e.g. Cedar Creek Pilsner" />
+          </label>
+          <label class="field">
+            <span>BJCP Style</span>
+            <input id="beerStyle" class="input" type="text" list="bjcpStylesList" maxlength="150" placeholder="e.g. 5D - German Pils" />
+          </label>
+          <label class="field span-2">
+            <span>Batch / Recipe Notes</span>
+            <textarea id="beerBatchNotes" class="input" rows="2" maxlength="4000" placeholder="Batch #, OG/FG, ABV, yeast, hop bill..."></textarea>
+          </label>
+          <div class="field span-2">
+            <span>Enter in competitions</span>
+            <div id="beerCompChecks" class="check-list"></div>
+            <p id="beerEditHint" class="field-hint"></p>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="beerDeleteBtn" class="btn btn-danger hidden" type="button">Delete Beer</button>
+          <button class="btn btn-ghost" data-close-modal="beerModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Beer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Beers To Competition Modal -->
+  <div id="addBeersModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="addBeersModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="addBeersModalTitle">Add Beers</h2>
+        <button class="btn-close" data-close-modal="addBeersModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="addBeersForm" class="modal-body">
+        <input type="hidden" id="addBeersCompId" />
+        <div id="addBeersChecks" class="check-list"></div>
+        <div class="row-actions">
+          <button id="addBeersNewBtn" class="btn btn-ghost btn-sm" type="button">+ New beer</button>
+          <button id="addBeersAllBtn" class="btn btn-ghost btn-sm" type="button">Select all beers</button>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="addBeersModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Add to Competition</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Score Sheet Preview Modal -->
   <div id="previewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
     <div class="modal modal-xl">
@@ -297,54 +370,132 @@
   <!-- Hidden quick upload input -->
   <input id="quickSheetInput" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple class="hidden" />
 
+  <!-- BJCP 2021 Beer Style Guidelines, categories 1-34. No label attribute: Firefox shows and
+       filters datalist options by label only, which would hide the style names. -->
   <datalist id="bjcpStylesList">
     <option value="1A - American Light Lager"></option>
     <option value="1B - American Lager"></option>
+    <option value="1C - Cream Ale"></option>
+    <option value="1D - American Wheat Beer"></option>
     <option value="2A - International Pale Lager"></option>
+    <option value="2B - International Amber Lager"></option>
+    <option value="2C - International Dark Lager"></option>
     <option value="3A - Czech Pale Lager"></option>
     <option value="3B - Czech Premium Pale Lager"></option>
+    <option value="3C - Czech Amber Lager"></option>
+    <option value="3D - Czech Dark Lager"></option>
     <option value="4A - Munich Helles"></option>
     <option value="4B - Festbier"></option>
+    <option value="4C - Helles Bock"></option>
+    <option value="5A - German Leichtbier"></option>
     <option value="5B - Kölsch"></option>
+    <option value="5C - German Helles Exportbier"></option>
     <option value="5D - German Pils"></option>
     <option value="6A - Märzen"></option>
+    <option value="6B - Rauchbier"></option>
+    <option value="6C - Dunkles Bock"></option>
     <option value="7A - Vienna Lager"></option>
+    <option value="7B - Altbier"></option>
     <option value="8A - Munich Dunkel"></option>
     <option value="8B - Schwarzbier"></option>
+    <option value="9A - Doppelbock"></option>
+    <option value="9B - Eisbock"></option>
+    <option value="9C - Baltic Porter"></option>
     <option value="10A - Weissbier"></option>
+    <option value="10B - Dunkles Weissbier"></option>
+    <option value="10C - Weizenbock"></option>
     <option value="11A - Ordinary Bitter"></option>
+    <option value="11B - Best Bitter"></option>
     <option value="11C - Strong Bitter"></option>
+    <option value="12A - British Golden Ale"></option>
+    <option value="12B - Australian Sparkling Ale"></option>
     <option value="12C - English IPA"></option>
+    <option value="13A - Dark Mild"></option>
     <option value="13B - British Brown Ale"></option>
     <option value="13C - English Porter"></option>
     <option value="14A - Scottish Light"></option>
+    <option value="14B - Scottish Heavy"></option>
+    <option value="14C - Scottish Export"></option>
     <option value="15A - Irish Red Ale"></option>
     <option value="15B - Irish Stout"></option>
+    <option value="15C - Irish Extra Stout"></option>
     <option value="16A - Sweet Stout"></option>
     <option value="16B - Oatmeal Stout"></option>
+    <option value="16C - Tropical Stout"></option>
+    <option value="16D - Foreign Extra Stout"></option>
+    <option value="17A - British Strong Ale"></option>
+    <option value="17B - Old Ale"></option>
+    <option value="17C - Wee Heavy"></option>
     <option value="17D - English Barley Wine"></option>
     <option value="18A - Blonde Ale"></option>
     <option value="18B - American Pale Ale"></option>
     <option value="19A - American Amber Ale"></option>
+    <option value="19B - California Common"></option>
     <option value="19C - American Brown Ale"></option>
     <option value="20A - American Porter"></option>
     <option value="20B - American Stout"></option>
     <option value="20C - Imperial Stout"></option>
     <option value="21A - American IPA"></option>
     <option value="21B - Specialty IPA"></option>
+    <option value="21B - Specialty IPA: Belgian IPA"></option>
+    <option value="21B - Specialty IPA: Black IPA"></option>
+    <option value="21B - Specialty IPA: Brown IPA"></option>
+    <option value="21B - Specialty IPA: Red IPA"></option>
+    <option value="21B - Specialty IPA: Rye IPA"></option>
+    <option value="21B - Specialty IPA: White IPA"></option>
+    <option value="21B - Specialty IPA: Brut IPA"></option>
     <option value="21C - Hazy IPA"></option>
     <option value="22A - Double IPA"></option>
+    <option value="22B - American Strong Ale"></option>
+    <option value="22C - American Barleywine"></option>
+    <option value="22D - Wheatwine"></option>
+    <option value="23A - Berliner Weisse"></option>
+    <option value="23B - Flanders Red Ale"></option>
+    <option value="23C - Oud Bruin"></option>
+    <option value="23D - Lambic"></option>
+    <option value="23E - Gueuze"></option>
+    <option value="23F - Fruit Lambic"></option>
+    <option value="23G - Gose"></option>
     <option value="24A - Witbier"></option>
     <option value="24B - Belgian Pale Ale"></option>
+    <option value="24C - Bière de Garde"></option>
+    <option value="25A - Belgian Blond Ale"></option>
     <option value="25B - Saison"></option>
+    <option value="25C - Belgian Golden Strong Ale"></option>
     <option value="26A - Belgian Single"></option>
     <option value="26B - Belgian Dubbel"></option>
     <option value="26C - Belgian Tripel"></option>
     <option value="26D - Belgian Dark Strong Ale"></option>
+    <option value="27 - Historical Beer: Kellerbier"></option>
+    <option value="27 - Historical Beer: Kentucky Common"></option>
+    <option value="27 - Historical Beer: Lichtenhainer"></option>
+    <option value="27 - Historical Beer: London Brown Ale"></option>
+    <option value="27 - Historical Beer: Piwo Grodziskie"></option>
+    <option value="27 - Historical Beer: Pre-Prohibition Lager"></option>
+    <option value="27 - Historical Beer: Pre-Prohibition Porter"></option>
+    <option value="27 - Historical Beer: Roggenbier"></option>
+    <option value="27 - Historical Beer: Sahti"></option>
     <option value="28A - Brett Beer"></option>
+    <option value="28B - Mixed-Fermentation Sour Beer"></option>
+    <option value="28C - Wild Specialty Beer"></option>
+    <option value="28D - Straight Sour Beer"></option>
     <option value="29A - Fruit Beer"></option>
+    <option value="29B - Fruit and Spice Beer"></option>
+    <option value="29C - Specialty Fruit Beer"></option>
+    <option value="29D - Grape Ale"></option>
     <option value="30A - Spice, Herb, or Vegetable Beer"></option>
+    <option value="30B - Autumn Seasonal Beer"></option>
+    <option value="30C - Winter Seasonal Beer"></option>
+    <option value="30D - Specialty Spice Beer"></option>
+    <option value="31A - Alternative Grain Beer"></option>
+    <option value="31B - Alternative Sugar Beer"></option>
+    <option value="32A - Classic Style Smoked Beer"></option>
+    <option value="32B - Specialty Smoked Beer"></option>
     <option value="33A - Wood-Aged Beer"></option>
+    <option value="33B - Specialty Wood-Aged Beer"></option>
+    <option value="34A - Commercial Specialty Beer"></option>
+    <option value="34B - Mixed-Style Beer"></option>
+    <option value="34C - Experimental Beer"></option>
   </datalist>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>

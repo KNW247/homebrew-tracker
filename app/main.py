@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import tempfile
 import uuid
 import zipfile
@@ -17,11 +18,12 @@ from typing import Any
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.background import BackgroundTask
 
 from app import db
 from app.config import Settings, load_settings
+from app.importer import import_competition_from_url
 from app.logic import (
     AWARDS,
     COMPETITION_MANUAL_STATUSES,
@@ -33,6 +35,15 @@ from app.logic import (
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+
+
+def _parse_strict_date(text: str) -> str:
+    """Accept only YYYY-MM-DD. date.fromisoformat alone also takes 20261201 and 2026-W50-1."""
+    if not _ISO_DATE_RE.fullmatch(text):
+        raise ValueError("Dates must use the YYYY-MM-DD format")
+    return date.fromisoformat(text).isoformat()
 
 
 class CompetitionPayload(BaseModel):
@@ -56,9 +67,7 @@ class CompetitionPayload(BaseModel):
     @field_validator("shipping_deadline")
     @classmethod
     def _validate_shipping_date(cls, value: str) -> str:
-        text = value.strip()
-        date.fromisoformat(text)
-        return text
+        return _parse_strict_date(value.strip())
 
     @field_validator("judging_date", mode="before")
     @classmethod
@@ -66,9 +75,7 @@ class CompetitionPayload(BaseModel):
         if value is None:
             return ""
         text = str(value).strip()
-        if text:
-            date.fromisoformat(text)
-        return text
+        return _parse_strict_date(text) if text else ""
 
     @field_validator("delivery_method", mode="before")
     @classmethod
@@ -87,6 +94,10 @@ class CompetitionPayload(BaseModel):
         return val
 
 
+class CompetitionImportPayload(BaseModel):
+    url: str = Field(..., min_length=1, max_length=500)
+
+
 class CompetitionStatusPayload(BaseModel):
     manual_status: str
 
@@ -99,9 +110,33 @@ class CompetitionStatusPayload(BaseModel):
         return val
 
 
+class BeerPayload(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    bjcp_style: str = Field(default="", max_length=150)
+    batch_notes: str = Field(default="", max_length=4000)
+    # Only read when a beer is created: enter it in these competitions straight away.
+    competition_ids: list[int] = Field(default_factory=list, max_length=200)
+
+    @field_validator("name", "bjcp_style", "batch_notes", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> str:
+        return "" if value is None else str(value).strip()
+
+
+class AddBeersPayload(BaseModel):
+    beer_ids: list[int] = Field(..., min_length=1, max_length=200)
+
+
 class EntryPayload(BaseModel):
+    """One beer in one competition.
+
+    Give beer_id to use a saved beer. Without it, beer_name (with bjcp_style and batch_notes)
+    creates a new beer on POST, and on PUT updates the entry's beer everywhere it is entered.
+    """
+
     competition_id: int = Field(..., gt=0)
-    beer_name: str = Field(..., min_length=1, max_length=200)
+    beer_id: int | None = Field(default=None, gt=0)
+    beer_name: str = Field(default="", max_length=200)
     bjcp_style: str = Field(default="", max_length=150)
     batch_notes: str = Field(default="", max_length=4000)
     entry_status: str = Field(default="Planned")
@@ -135,6 +170,12 @@ class EntryPayload(BaseModel):
             raise ValueError(f"award must be one of {AWARDS}")
         return value
 
+    @model_validator(mode="after")
+    def _needs_a_beer(self) -> "EntryPayload":
+        if self.beer_id is None and not self.beer_name:
+            raise ValueError("Choose a beer or give a beer name")
+        return self
+
 
 def _unlink_stored_files(upload_dir: Path, filenames: list[str]) -> None:
     resolved_dir = upload_dir.resolve()
@@ -150,6 +191,7 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
         raw_comps = db.fetch_all_competitions(conn)
         raw_entries = db.fetch_all_entries(conn)
         raw_sheets = db.fetch_all_score_sheets(conn)
+        raw_beers = db.fetch_all_beers(conn)
 
     sheets_by_entry: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for sheet in raw_sheets:
@@ -179,13 +221,51 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
     for entry in enriched_entries:
         entry["competition_status"] = comp_status_map.get(int(entry["competition_id"]), "")
 
+    comp_map = {int(c["id"]): c for c in enriched_comps}
+    entries_by_beer: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for entry in enriched_entries:
+        if entry.get("beer_id") is None:
+            continue
+        comp = comp_map.get(int(entry["competition_id"]), {})
+        entries_by_beer[int(entry["beer_id"])].append(
+            {
+                "entry_id": entry["id"],
+                "competition_id": entry["competition_id"],
+                "competition_name": entry["competition_name"],
+                "shipping_deadline": entry["competition_shipping_deadline"],
+                "competition_status": comp.get("status", ""),
+                "entry_status": entry["entry_status"],
+                "score": entry["score"],
+                "award": entry["award"],
+                "score_sheet_count": len(entry["score_sheets"]),
+            }
+        )
+    beers = []
+    for beer in raw_beers:
+        beer_entries = sorted(
+            entries_by_beer.get(int(beer["id"]), []), key=lambda e: e["shipping_deadline"]
+        )
+        scores = [float(e["score"]) for e in beer_entries if e["score"] is not None]
+        beers.append(
+            {
+                **beer,
+                "entries": beer_entries,
+                "entry_count": len(beer_entries),
+                "avg_score": round(sum(scores) / len(scores), 2) if scores else None,
+                "best_score": max(scores) if scores else None,
+                "award_count": sum(1 for e in beer_entries if e["award"] != "None"),
+            }
+        )
+
     summary = compute_summary(enriched_comps, enriched_entries)
+    summary["total_beers"] = len(beers)
     return {
         "today": today.isoformat(),
         "timezone": settings.timezone,
         "max_upload_mb": settings.max_upload_mb,
         "competitions": enriched_comps,
         "entries": enriched_entries,
+        "beers": beers,
         "summary": summary,
     }
 
@@ -207,6 +287,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        else:
+            # Revalidate the page and its assets each load so a redeploy shows up at once.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     @application.get("/", response_class=HTMLResponse)
@@ -238,6 +321,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             comp_id = db.insert_competition(conn, payload.model_dump())
             comp = db.fetch_competition(conn, comp_id)
         return compute_competition_fields(comp, [], settings.today())  # type: ignore[arg-type]
+
+    @application.post("/api/competitions/import")
+    def import_competition(payload: CompetitionImportPayload) -> dict[str, Any]:
+        """Parse a competition web page into form fields. Nothing is saved."""
+        try:
+            return import_competition_from_url(payload.url, settings.timezone)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @application.put("/api/competitions/{comp_id}")
     def update_competition(comp_id: int, payload: CompetitionPayload) -> dict[str, Any]:
@@ -274,11 +365,76 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def list_entries() -> list[dict[str, Any]]:
         return _load_full_state(settings)["entries"]
 
+    def _find(items: list[dict[str, Any]], item_id: int, what: str) -> dict[str, Any]:
+        for item in items:
+            if int(item["id"]) == item_id:
+                return item
+        raise HTTPException(status_code=404, detail=f"{what} not found")
+
+    @application.get("/api/beers")
+    def list_beers() -> list[dict[str, Any]]:
+        return _load_full_state(settings)["beers"]
+
+    @application.post("/api/beers", status_code=201)
+    def create_beer(payload: BeerPayload) -> dict[str, Any]:
+        comp_ids = list(dict.fromkeys(payload.competition_ids))
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            for comp_id in comp_ids:
+                if not db.fetch_competition(conn, comp_id):
+                    raise HTTPException(status_code=404, detail="Competition not found")
+            beer_id = db.insert_beer(conn, payload.model_dump())
+            for comp_id in comp_ids:
+                db.insert_entry(conn, {"competition_id": comp_id, "beer_id": beer_id})
+        return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
+
+    @application.put("/api/beers/{beer_id}")
+    def update_beer(beer_id: int, payload: BeerPayload) -> dict[str, Any]:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            if not db.update_beer(conn, beer_id, payload.model_dump()):
+                raise HTTPException(status_code=404, detail="Beer not found")
+        return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
+
+    @application.delete("/api/beers/{beer_id}")
+    def delete_beer(beer_id: int) -> dict[str, Any]:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            if not db.fetch_beer(conn, beer_id):
+                raise HTTPException(status_code=404, detail="Beer not found")
+            count = db.count_beer_entries(conn, beer_id)
+            if count:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"This beer is entered in {count} competition(s). Remove those entries first.",
+                )
+            db.delete_beer(conn, beer_id)
+        return {"deleted": True}
+
+    @application.post("/api/competitions/{comp_id}/entries", status_code=201)
+    def add_beers_to_competition(comp_id: int, payload: AddBeersPayload) -> dict[str, Any]:
+        """Enter saved beers in a competition. Beers already entered there are skipped."""
+        added: list[int] = []
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            if not db.fetch_competition(conn, comp_id):
+                raise HTTPException(status_code=404, detail="Competition not found")
+            for beer_id in dict.fromkeys(payload.beer_ids):
+                if not db.fetch_beer(conn, beer_id):
+                    raise HTTPException(status_code=404, detail="Beer not found")
+                if db.entry_exists_for(conn, comp_id, beer_id):
+                    continue
+                added.append(db.insert_entry(conn, {"competition_id": comp_id, "beer_id": beer_id}))
+        return {"added_entry_ids": added, "skipped": len(set(payload.beer_ids)) - len(added)}
+
     @application.post("/api/entries", status_code=201)
     def create_entry(payload: EntryPayload) -> dict[str, Any]:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.fetch_competition(conn, payload.competition_id):
                 raise HTTPException(status_code=404, detail="Competition not found")
+            if payload.beer_id is not None:
+                if not db.fetch_beer(conn, payload.beer_id):
+                    raise HTTPException(status_code=404, detail="Beer not found")
+                if db.entry_exists_for(conn, payload.competition_id, payload.beer_id):
+                    raise HTTPException(
+                        status_code=409, detail="That beer is already entered in this competition"
+                    )
             entry_id = db.insert_entry(conn, payload.model_dump())
             entry = db.fetch_entry(conn, entry_id)
         assert entry is not None
@@ -287,16 +443,30 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.put("/api/entries/{entry_id}")
     def update_entry(entry_id: int, payload: EntryPayload) -> dict[str, Any]:
+        data = payload.model_dump()
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            existing = db.fetch_entry(conn, entry_id)
+            if not existing:
+                raise HTTPException(status_code=404, detail="Entry not found")
             if not db.fetch_competition(conn, payload.competition_id):
                 raise HTTPException(status_code=404, detail="Competition not found")
-            if not db.update_entry(conn, entry_id, payload.model_dump()):
-                raise HTTPException(status_code=404, detail="Entry not found")
-        state = _load_full_state(settings)
-        for entry in state["entries"]:
-            if int(entry["id"]) == entry_id:
-                return entry
-        raise HTTPException(status_code=404, detail="Entry not found")
+            if payload.beer_id is None:
+                # Older clients send the beer's fields instead of a beer: update that beer.
+                data["beer_id"] = existing["beer_id"]
+                db.update_beer(
+                    conn,
+                    int(existing["beer_id"]),
+                    {"name": payload.beer_name, "bjcp_style": payload.bjcp_style,
+                     "batch_notes": payload.batch_notes},
+                )
+            elif not db.fetch_beer(conn, payload.beer_id):
+                raise HTTPException(status_code=404, detail="Beer not found")
+            if db.entry_exists_for(conn, payload.competition_id, int(data["beer_id"]), entry_id):
+                raise HTTPException(
+                    status_code=409, detail="That beer is already entered in this competition"
+                )
+            db.update_entry(conn, entry_id, data)
+        return _find(_load_full_state(settings)["entries"], entry_id, "Entry")
 
     @application.delete("/api/entries/{entry_id}")
     def delete_entry(entry_id: int) -> dict[str, Any]:
@@ -320,6 +490,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="No files provided")
 
         saved_temp_files: list[tuple[Path, str, str, str, int]] = []
+        written_paths: list[Path] = []
         max_bytes = settings.max_upload_bytes
 
         try:
@@ -344,6 +515,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                         detail=f"File exceeds maximum size of {settings.max_upload_mb} MB",
                     )
 
+                written_paths.append(dest_path)
                 with dest_path.open("wb") as out_file:
                     out_file.write(first_chunk)
                     while True:
@@ -362,7 +534,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                     (dest_path, original_name, stored_name, mime_type, total_size)
                 )
         except Exception:
-            for path, *_ in saved_temp_files:
+            for path in written_paths:
                 path.unlink(missing_ok=True)
             raise
         finally:
@@ -408,14 +580,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Score sheet file missing from storage")
 
         disposition = "attachment" if download else "inline"
-        safe_name = sheet["original_filename"].replace('"', "_")
         return FileResponse(
             path=file_path,
             media_type=sheet["mime_type"],
-            headers={
-                "Content-Disposition": f'{disposition}; filename="{safe_name}"',
-                "X-Content-Type-Options": "nosniff",
-            },
+            filename=sheet["original_filename"],
+            content_disposition_type=disposition,
+            headers={"X-Content-Type-Options": "nosniff"},
         )
 
     @application.delete("/api/score-sheets/{sheet_id}")
@@ -448,6 +618,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         writer.writerow(
             [
                 "entry_id",
+                "beer_id",
                 "competition_name",
                 "delivery_method",
                 "shipping_deadline",
@@ -469,6 +640,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             writer.writerow(
                 [
                     entry["id"],
+                    entry.get("beer_id", ""),
                     comp.get("name", entry.get("competition_name", "")),
                     comp.get("delivery_method", "mail"),
                     comp.get("shipping_deadline", ""),

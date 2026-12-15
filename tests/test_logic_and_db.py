@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from app import db
+from app.config import Settings
 from app.logic import compute_competition_fields, compute_summary, validate_and_detect_upload
 
 
@@ -162,6 +163,35 @@ class TestLogicAndDb(unittest.TestCase):
         self.assertEqual(summary["award_counts"]["BOS"], 1)
         self.assertEqual(summary["score_sheet_count"], 1)
 
+    def test_stale_dotfile_lock_is_cleared_on_startup(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "hb.db"
+            db.init_db(db_path)
+            # Simulate a crash mid-write: the lock directory and a hot journal stay behind.
+            crashed = sqlite3.connect(f"file:{db_path}?vfs=unix-dotfile", uri=True)
+            crashed.execute("BEGIN IMMEDIATE")
+            crashed.execute(
+                "INSERT INTO competitions (name, shipping_deadline, created_at, updated_at) "
+                "VALUES ('Half-written', '2026-07-01', 'x', 'x')"
+            )
+            lock_path = Path(tmp) / "hb.db.lock"
+            self.assertTrue(lock_path.exists())
+
+            db.init_db(db_path)  # app restart
+
+            self.assertFalse(lock_path.exists())
+            with db.get_connection(db_path) as conn:
+                # The uncommitted insert was rolled back, not half-applied.
+                self.assertEqual(db.fetch_all_competitions(conn), [])
+            crashed.close()
+
+    def test_bad_timezone_falls_back_instead_of_crashing(self) -> None:
+        for tz in ("", "UTC0", "../etc", "Not/AZone"):
+            settings = Settings(Path("x.db"), Path("u"), 1, tz)
+            self.assertIsInstance(settings.today(), date)
+
     def test_delivery_method_migration_on_legacy_db(self) -> None:
         import sqlite3
 
@@ -201,6 +231,50 @@ class TestLogicAndDb(unittest.TestCase):
                 comps = db.fetch_all_competitions(dconn)
                 self.assertEqual(len(comps), 1)
                 self.assertEqual(comps[0]["delivery_method"], "mail")
+
+    def test_duplicate_entries_migrate_to_shared_beers(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.db"
+            conn = sqlite3.connect(str(db_path))
+            conn.executescript(
+                """
+                CREATE TABLE competitions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                    shipping_deadline TEXT NOT NULL, created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL);
+                CREATE TABLE entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+                    beer_name TEXT NOT NULL, bjcp_style TEXT NOT NULL DEFAULT '',
+                    batch_notes TEXT NOT NULL DEFAULT '',
+                    entry_status TEXT NOT NULL DEFAULT 'Planned', score REAL,
+                    award TEXT NOT NULL DEFAULT 'None', judge_notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                INSERT INTO competitions VALUES (1, 'A', '2027-01-15', 'x', 'x'), (2, 'B', '2027-01-21', 'x', 'x');
+                INSERT INTO entries (competition_id, beer_name, bjcp_style, batch_notes, score, created_at, updated_at) VALUES
+                    (1, 'Kolsch', '5B - Kölsch', 'Batch 225', 38, 'x', 'x'),
+                    (2, 'kolsch ', '5B - Kölsch', 'Batch 225', NULL, 'x', 'x'),
+                    (1, 'Krampus', '9A - Doppelbock', 'Batch 232', NULL, 'x', 'x'),
+                    (2, 'Krampus', '9A - Doppelbock', 'Batch 240', NULL, 'x', 'x');
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            db.init_db(db_path)
+            db.init_db(db_path)  # a second start changes nothing
+            with db.get_connection(db_path) as dconn:
+                beers = db.fetch_all_beers(dconn)
+                entries = db.fetch_all_entries(dconn)
+            self.assertEqual([b["name"] for b in beers], ["Kolsch", "Krampus", "Krampus"])
+            self.assertEqual(len(entries), 4)
+            by_id = {e["id"]: e for e in entries}
+            self.assertEqual(by_id[1]["beer_id"], by_id[2]["beer_id"])
+            self.assertNotEqual(by_id[3]["beer_id"], by_id[4]["beer_id"])  # different batches
+            self.assertEqual(by_id[1]["score"], 38)
+            self.assertIsNone(by_id[2]["score"])
 
 
 if __name__ == "__main__":

@@ -27,7 +27,8 @@ class Settings:
         """Return today's date in the configured timezone."""
         try:
             return datetime.now(ZoneInfo(self.timezone)).date()
-        except ZoneInfoNotFoundError:
+        except (ZoneInfoNotFoundError, ValueError):
+            # Unknown or malformed TZ (e.g. "", "UTC0"): fall back to server local time.
             return datetime.now().date()
 
     def ensure_dirs(self) -> None:
@@ -45,7 +46,8 @@ def load_settings() -> Settings:
         max_upload_mb = max(1, int(os.environ.get("MAX_UPLOAD_MB", "15")))
     except ValueError:
         max_upload_mb = 15
-    timezone = os.environ.get("TZ", "America/Los_Angeles")
+    # POSIX allows a leading ":" (e.g. TZ=":America/Chicago"); ZoneInfo does not.
+    timezone = os.environ.get("TZ", "").strip().lstrip(":") or "America/Los_Angeles"
     sqlite_vfs = os.environ.get("SQLITE_VFS", "unix-dotfile").strip()
     return Settings(
         db_path=db_path,

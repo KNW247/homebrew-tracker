@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import shutil
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -10,6 +12,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 _DB_LOCK = threading.RLock()
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS competitions (
@@ -29,9 +33,22 @@ CREATE TABLE IF NOT EXISTS competitions (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS beers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    bjcp_style TEXT NOT NULL DEFAULT '',
+    batch_notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- An entry is one beer entered in one competition. beer_name, bjcp_style and batch_notes
+-- are a copy of the beer's fields, kept in step on every write, so a database migrated to
+-- beers still reads correctly in versions of the app that predate them.
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+    beer_id INTEGER REFERENCES beers(id),
     beer_name TEXT NOT NULL,
     bjcp_style TEXT NOT NULL DEFAULT '',
     batch_notes TEXT NOT NULL DEFAULT '',
@@ -92,9 +109,32 @@ def get_connection(db_path: Path, vfs: str = "unix-dotfile") -> Iterator[sqlite3
             conn.close()
 
 
+def clear_stale_dotfile_lock(db_path: Path, vfs: str = "unix-dotfile") -> bool:
+    """Remove a lock left behind by a process that died while holding it.
+
+    The unix-dotfile VFS locks by creating ``<db>.lock`` and never cleans it up
+    after a crash, which leaves the database locked until it is removed by hand.
+    Only call this at startup, before any connection is opened: the app runs as
+    a single process, so nothing else can be holding the lock at that point.
+    Returns True if a stale lock was removed.
+    """
+    if vfs != "unix-dotfile":
+        return False
+    lock_path = db_path.with_name(db_path.name + ".lock")
+    if lock_path.is_dir() and not lock_path.is_symlink():
+        shutil.rmtree(lock_path)
+    elif lock_path.exists() or lock_path.is_symlink():
+        lock_path.unlink()
+    else:
+        return False
+    logger.warning("Removed stale SQLite lock %s left by an earlier crash", lock_path)
+    return True
+
+
 def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
     """Create schema tables, indexes, and apply lightweight column migrations."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    clear_stale_dotfile_lock(db_path, vfs)
     with get_connection(db_path, vfs=vfs) as conn:
         conn.executescript(SCHEMA_SQL)
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(competitions)").fetchall()}
@@ -102,6 +142,50 @@ def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
             conn.execute(
                 "ALTER TABLE competitions ADD COLUMN delivery_method TEXT NOT NULL DEFAULT 'mail'"
             )
+        entry_cols = {row["name"] for row in conn.execute("PRAGMA table_info(entries)").fetchall()}
+        if "beer_id" not in entry_cols:
+            conn.execute("ALTER TABLE entries ADD COLUMN beer_id INTEGER REFERENCES beers(id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_entries_beer_id ON entries(beer_id)")
+        merged = migrate_entries_to_beers(conn)
+        if merged:
+            logger.info("Linked %d existing entries to shared beers", merged)
+
+
+def _beer_key(name: str, style: str, batch_notes: str) -> tuple[str, str, str]:
+    return (" ".join(name.split()).casefold(), " ".join(style.split()).casefold(), batch_notes.strip())
+
+
+def migrate_entries_to_beers(conn: sqlite3.Connection) -> int:
+    """Give every entry without a beer a shared beer, and return how many entries were linked.
+
+    Entries with the same beer name, BJCP style and batch notes (ignoring case and extra
+    spaces in the name and style) become one beer. Entries whose batch notes differ stay
+    separate beers, so no batch notes are lost. An entry that matches a beer already in the
+    table joins it. Scores, awards, status, judge notes and
+    score sheets stay on each entry.
+    """
+    rows = conn.execute(
+        "SELECT id, beer_name, bjcp_style, batch_notes, created_at FROM entries "
+        "WHERE beer_id IS NULL ORDER BY id"
+    ).fetchall()
+    if not rows:
+        return 0
+    beer_ids: dict[tuple[str, str, str], int] = {}
+    for beer in conn.execute("SELECT * FROM beers ORDER BY id DESC").fetchall():
+        beer_ids[_beer_key(beer["name"], beer["bjcp_style"], beer["batch_notes"])] = int(beer["id"])
+    for row in rows:
+        key = _beer_key(row["beer_name"], row["bjcp_style"], row["batch_notes"])
+        if key not in beer_ids:
+            now = utc_now_iso()
+            cur = conn.execute(
+                "INSERT INTO beers (name, bjcp_style, batch_notes, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (row["beer_name"].strip(), row["bjcp_style"].strip(), row["batch_notes"].strip(),
+                 row["created_at"] or now, now),
+            )
+            beer_ids[key] = int(cur.lastrowid)
+        conn.execute("UPDATE entries SET beer_id = ? WHERE id = ?", (beer_ids[key], row["id"]))
+    return len(rows)
 
 
 def create_sqlite_backup(db_path: Path, dest_path: Path, vfs: str = "unix-dotfile") -> None:
@@ -235,24 +319,100 @@ def fetch_entry(conn: sqlite3.Connection, entry_id: int) -> dict[str, Any] | Non
     return dict(row) if row else None
 
 
+def fetch_all_beers(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM beers ORDER BY name COLLATE NOCASE ASC, id ASC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def fetch_beer(conn: sqlite3.Connection, beer_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM beers WHERE id = ?", (beer_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def insert_beer(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
+    now = utc_now_iso()
+    cur = conn.execute(
+        "INSERT INTO beers (name, bjcp_style, batch_notes, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), now, now),
+    )
+    return int(cur.lastrowid)
+
+
+def update_beer(conn: sqlite3.Connection, beer_id: int, data: dict[str, Any]) -> bool:
+    """Update a beer and the copy of its fields on every competition entry of it."""
+    now = utc_now_iso()
+    cur = conn.execute(
+        "UPDATE beers SET name = ?, bjcp_style = ?, batch_notes = ?, updated_at = ? WHERE id = ?",
+        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), now, beer_id),
+    )
+    if cur.rowcount == 0:
+        return False
+    conn.execute(
+        "UPDATE entries SET beer_name = ?, bjcp_style = ?, batch_notes = ? WHERE beer_id = ?",
+        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), beer_id),
+    )
+    return True
+
+
+def count_beer_entries(conn: sqlite3.Connection, beer_id: int) -> int:
+    row = conn.execute("SELECT COUNT(*) AS n FROM entries WHERE beer_id = ?", (beer_id,)).fetchone()
+    return int(row["n"])
+
+
+def delete_beer(conn: sqlite3.Connection, beer_id: int) -> bool:
+    """Delete a beer that is in no competition. Callers check count_beer_entries first."""
+    cur = conn.execute("DELETE FROM beers WHERE id = ?", (beer_id,))
+    return cur.rowcount > 0
+
+
+def entry_exists_for(conn: sqlite3.Connection, competition_id: int, beer_id: int,
+                     exclude_entry_id: int | None = None) -> bool:
+    row = conn.execute(
+        "SELECT id FROM entries WHERE competition_id = ? AND beer_id = ? AND id IS NOT ?",
+        (competition_id, beer_id, exclude_entry_id),
+    ).fetchone()
+    return row is not None
+
+
+def _beer_for_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, Any]:
+    """Return the entry's beer, creating one from beer_name etc. when no beer_id is given."""
+    beer_id = data.get("beer_id")
+    if not beer_id:
+        beer_id = insert_beer(
+            conn,
+            {
+                "name": data["beer_name"],
+                "bjcp_style": data.get("bjcp_style", ""),
+                "batch_notes": data.get("batch_notes", ""),
+            },
+        )
+    beer = fetch_beer(conn, int(beer_id))
+    if beer is None:
+        raise ValueError("Beer not found")
+    return beer
+
+
 def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
     now = utc_now_iso()
+    beer = _beer_for_entry(conn, data)
     cur = conn.execute(
         """
         INSERT INTO entries (
-            competition_id, beer_name, bjcp_style, batch_notes,
+            competition_id, beer_id, beer_name, bjcp_style, batch_notes,
             entry_status, score, award, judge_notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data["competition_id"],
-            data["beer_name"],
-            data["bjcp_style"],
-            data["batch_notes"],
-            data["entry_status"],
-            data["score"],
-            data["award"],
-            data["judge_notes"],
+            beer["id"],
+            beer["name"],
+            beer["bjcp_style"],
+            beer["batch_notes"],
+            data.get("entry_status", "Planned"),
+            data.get("score"),
+            data.get("award", "None"),
+            data.get("judge_notes", ""),
             now,
             now,
         ),
@@ -261,18 +421,23 @@ def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
 
 
 def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) -> bool:
+    """Update an entry's competition, beer and per-competition results."""
+    beer = fetch_beer(conn, int(data["beer_id"]))
+    if beer is None:
+        raise ValueError("Beer not found")
     cur = conn.execute(
         """
         UPDATE entries
-        SET competition_id = ?, beer_name = ?, bjcp_style = ?, batch_notes = ?,
+        SET competition_id = ?, beer_id = ?, beer_name = ?, bjcp_style = ?, batch_notes = ?,
             entry_status = ?, score = ?, award = ?, judge_notes = ?, updated_at = ?
         WHERE id = ?
         """,
         (
             data["competition_id"],
-            data["beer_name"],
-            data["bjcp_style"],
-            data["batch_notes"],
+            beer["id"],
+            beer["name"],
+            beer["bjcp_style"],
+            beer["batch_notes"],
             data["entry_status"],
             data["score"],
             data["award"],
