@@ -10,6 +10,8 @@
     beers: [],
     summary: null,
     view: "competitions",
+    calendarMonth: "", // "YYYY-MM"; blank means the month of state.today
+    focusCompId: null,
     filters: {
       search: "",
       compStatus: "",
@@ -38,6 +40,7 @@
     tabCompetitions: document.getElementById("tabCompetitions"),
     tabEntries: document.getElementById("tabEntries"),
     tabBeers: document.getElementById("tabBeers"),
+    tabCalendar: document.getElementById("tabCalendar"),
     filterSearch: document.getElementById("filterSearch"),
     filterCompStatus: document.getElementById("filterCompStatus"),
     filterEntryStatus: document.getElementById("filterEntryStatus"),
@@ -531,7 +534,7 @@
         const deliveryLabel = formatDeliveryMethod(comp.delivery_method);
         const isDropoff = comp.delivery_method === "dropoff";
         return `
-          <article class="comp-card">
+          <article class="comp-card" id="comp-${comp.id}">
             <div class="comp-header">
               <div>
                 <div class="comp-title-row">
@@ -713,10 +716,139 @@
     `;
   }
 
+
+  // ---- Calendar view -------------------------------------------------------
+  // Dates are handled as UTC midnight so local time zones and DST never shift a day.
+
+  const CAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+    "August", "September", "October", "November", "December"];
+  const CAL_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const CAL_TYPES = [
+    { key: "prep", label: "Prep / brew" },
+    { key: "ship", label: "Target ship / drop-off" },
+    { key: "deadline", label: "Shipping / drop-off deadline" },
+    { key: "judging", label: "Judging" },
+  ];
+
+  function isoFromUtc(ms) {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  function currentCalendarMonth() {
+    if (/^\d{4}-\d{2}$/.test(state.calendarMonth)) return state.calendarMonth;
+    const today = state.today || new Date().toISOString().slice(0, 10);
+    return today.slice(0, 7);
+  }
+
+  function shiftCalendarMonth(delta) {
+    const [y, m] = currentCalendarMonth().split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+    state.calendarMonth = isoFromUtc(dt.getTime()).slice(0, 7);
+    renderAll();
+  }
+
+  function calendarEventsFor(comp) {
+    const dropoff = comp.delivery_method === "dropoff";
+    const events = [
+      { type: "prep", date: comp.prep_date, label: "Prep" },
+      { type: "ship", date: comp.target_ship_date, label: dropoff ? "Drop off" : "Ship" },
+      { type: "deadline", date: comp.shipping_deadline, label: dropoff ? "Drop-off deadline" : "Ship deadline" },
+      { type: "judging", date: comp.judging_date, label: "Judging" },
+    ];
+    return events.filter((ev) => ev.date);
+  }
+
+  function renderCalendarView(compMap) {
+    const entriesByComp = new Map();
+    for (const entry of state.entries) {
+      if (!entryMatchesFilters(entry, compMap)) continue;
+      if (!entriesByComp.has(entry.competition_id)) entriesByComp.set(entry.competition_id, []);
+      entriesByComp.get(entry.competition_id).push(entry);
+    }
+    const comps = state.competitions.filter((c) => compMatchesFilters(c, entriesByComp.get(c.id) || []));
+
+    const typeOrder = Object.fromEntries(CAL_TYPES.map((t, i) => [t.key, i]));
+    const byDate = new Map();
+    for (const comp of comps) {
+      for (const ev of calendarEventsFor(comp)) {
+        if (!byDate.has(ev.date)) byDate.set(ev.date, []);
+        byDate.get(ev.date).push({ ...ev, comp });
+      }
+    }
+    for (const list of byDate.values()) {
+      list.sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || a.comp.name.localeCompare(b.comp.name));
+    }
+
+    const month = currentCalendarMonth();
+    const [y, m] = month.split("-").map(Number);
+    const firstMs = Date.UTC(y, m - 1, 1);
+    const startMs = firstMs - new Date(firstMs).getUTCDay() * 86400000;
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const weeks = Math.ceil((new Date(firstMs).getUTCDay() + daysInMonth) / 7);
+    const today = state.today;
+
+    let monthEventCount = 0;
+    const cells = [];
+    for (let i = 0; i < weeks * 7; i += 1) {
+      const iso = isoFromUtc(startMs + i * 86400000);
+      const inMonth = iso.slice(0, 7) === month;
+      const events = byDate.get(iso) || [];
+      if (inMonth) monthEventCount += events.length;
+      const classes = ["cal-day"];
+      if (!inMonth) classes.push("cal-outside");
+      if (iso === today) classes.push("cal-today");
+      if (today && iso < today) classes.push("cal-past");
+      const items = events
+        .map(
+          (ev) => `
+            <button type="button" class="cal-event cal-${ev.type}" data-action="open-comp" data-comp-id="${ev.comp.id}"
+              title="${escapeHtml(`${ev.label}: ${ev.comp.name} (${formatDate(ev.date)})`)}">
+              <span class="cal-event-kind">${escapeHtml(ev.label)}</span>
+              <span class="cal-event-name">${escapeHtml(ev.comp.name)}</span>
+            </button>`
+        )
+        .join("");
+      cells.push(`
+        <div class="${classes.join(" ")}">
+          <div class="cal-date"${iso === today ? ' aria-current="date"' : ""}>${Number(iso.slice(8, 10))}</div>
+          ${items}
+        </div>`);
+    }
+
+    const legend = CAL_TYPES.map(
+      (t) => `<span class="cal-legend-item"><span class="cal-swatch cal-${t.key}"></span>${escapeHtml(t.label)}</span>`
+    ).join("");
+    const isCurrentMonth = today && today.slice(0, 7) === month;
+
+    els.mainContent.innerHTML = `
+      <section class="cal-wrap" aria-label="Competition calendar">
+        <div class="cal-header">
+          <div class="cal-nav">
+            <button class="btn btn-ghost btn-sm" type="button" data-action="cal-prev" aria-label="Previous month">‹</button>
+            <h2 class="cal-title">${CAL_MONTHS[m - 1]} ${y}</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-action="cal-next" aria-label="Next month">›</button>
+            ${isCurrentMonth ? "" : '<button class="btn btn-secondary btn-sm" type="button" data-action="cal-today">Today</button>'}
+          </div>
+          <div class="cal-legend">${legend}</div>
+        </div>
+        <div class="cal-grid">
+          ${CAL_WEEKDAYS.map((d) => `<div class="cal-weekday">${d}</div>`).join("")}
+          ${cells.join("")}
+        </div>
+        ${
+          monthEventCount
+            ? ""
+            : `<p class="cal-empty muted-small">No competition dates in ${CAL_MONTHS[m - 1]}${comps.length ? "" : " (no competitions match your filters)"}.</p>`
+        }
+      </section>
+    `;
+  }
+
   function setView(view) {
     state.view = view;
     for (const [name, tab] of [
       ["competitions", els.tabCompetitions],
+      ["calendar", els.tabCalendar],
       ["beers", els.tabBeers],
       ["entries", els.tabEntries],
     ]) {
@@ -724,6 +856,19 @@
       tab.setAttribute("aria-selected", String(name === view));
     }
     renderAll();
+  }
+
+  // After the Competitions view renders, scroll to the competition picked on the calendar.
+  function focusPendingCompetition() {
+    const id = state.focusCompId;
+    state.focusCompId = null;
+    if (id === null) return;
+    const card = document.getElementById(`comp-${id}`);
+    if (!card) return;
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+    card.classList.remove("comp-card-focus");
+    void card.offsetWidth; // restart the highlight animation
+    card.classList.add("comp-card-focus");
   }
 
   function renderAll() {
@@ -738,6 +883,9 @@
     const compMap = new Map(state.competitions.map((c) => [c.id, c]));
     if (state.view === "competitions") {
       renderCompetitionsView(compMap);
+      focusPendingCompetition();
+    } else if (state.view === "calendar") {
+      renderCalendarView(compMap);
     } else if (state.view === "beers") {
       renderBeersView();
     } else {
@@ -1210,6 +1358,7 @@
     });
 
     els.tabCompetitions.addEventListener("click", () => setView("competitions"));
+    els.tabCalendar.addEventListener("click", () => setView("calendar"));
     els.tabBeers.addEventListener("click", () => setView("beers"));
     els.tabEntries.addEventListener("click", () => setView("entries"));
 
@@ -1432,7 +1581,17 @@
       const sheetId = Number(btn.getAttribute("data-sheet-id"));
 
       try {
-        if (action === "edit-comp") {
+        if (action === "cal-prev") {
+          shiftCalendarMonth(-1);
+        } else if (action === "cal-next") {
+          shiftCalendarMonth(1);
+        } else if (action === "cal-today") {
+          state.calendarMonth = "";
+          renderAll();
+        } else if (action === "open-comp") {
+          state.focusCompId = compId;
+          setView("competitions");
+        } else if (action === "edit-comp") {
           const comp = state.competitions.find((c) => c.id === compId);
           if (comp) openCompetitionModal(comp);
         } else if (action === "delete-comp") {
