@@ -1579,7 +1579,10 @@
       // An unranked HM from older data stays choosable on that entry only.
       for (const [sel, value] of [[els.entryCategoryPlace, places.cat], [els.entryBosPlace, places.bos]]) {
         sel.querySelectorAll("option[data-legacy]").forEach((o) => o.remove());
-        if (value === "HM") sel.insertAdjacentHTML("beforeend", '<option value="HM" data-legacy="1">HM (unranked)</option>');
+        if (value !== "None" && ![...sel.options].some((o) => o.value === value)) {
+          const label = value === "HM" ? "HM (unranked)" : value;
+          sel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(value)}" data-legacy="1">${escapeHtml(label)}</option>`);
+        }
         sel.value = value;
       }
       state.editingJudges = (entry.judge_scores || []).map((j) => ({ ...j }));
@@ -1954,9 +1957,9 @@
     els.btnCopyIcs.addEventListener("click", () => copyText(els.icsUrl.textContent, "Calendar link copied."));
 
     // Category and BOS place choices
-    for (const sel of [els.entryCategoryPlace, els.entryBosPlace]) {
-      sel.innerHTML = PLACES.filter((pl) => pl !== "HM").map((pl) => `<option value="${pl}">${pl}</option>`).join("");
-    }
+    // Honorable mentions are only a Best of Show placing.
+    els.entryCategoryPlace.innerHTML = ["None", ...MEDALS].map((pl) => `<option value="${pl}">${pl}</option>`).join("");
+    els.entryBosPlace.innerHTML = PLACES.filter((pl) => pl !== "HM").map((pl) => `<option value="${pl}">${pl}</option>`).join("");
 
     // Judge score sheets in the entry form
     els.btnAddJudge.addEventListener("click", () => {

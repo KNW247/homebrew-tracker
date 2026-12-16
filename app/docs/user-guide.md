@@ -81,8 +81,8 @@ Click **Mark Shipped** on the competition card, or set **In This Competition** t
 Open an entry with **Edit**.
 
 - **Score**: the final (consensus) score out of 50.
-- **Category Place**: 1st, 2nd, 3rd, or HM 1st to 3rd.
-- **Best of Show Place**: the same choices, for a Best of Show placing. A Best of Show beer has usually won 1st in its category, so set both.
+- **Category Place**: 1st, 2nd or 3rd.
+- **Best of Show Place**: 1st, 2nd, 3rd, or HM 1st to 3rd. A Best of Show beer has usually won 1st in its category, so set both.
 - **Judge Score Sheets**: click **+ Judge sheet** once per judge and fill in aroma (out of 12), appearance (3), flavor (20), mouthfeel (5) and overall impression (10). The total adds up as you type. **Use average as score** copies the judges' average into Score.
 - **Score Sheets**: attach the scanned sheets as PDF, PNG or JPG.
 
