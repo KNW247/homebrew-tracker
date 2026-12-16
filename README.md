@@ -2,6 +2,36 @@
 
 Fast, lightweight web application for tracking homebrew beer competitions, prep/shipping deadlines, entries, scores, awards, and uploaded score sheets.
 
+## Screenshots
+
+All data shown is made up.
+
+**Competitions:** each competition shows its package and ship dates, status and entries. Cards can be minimized to just the dates.
+
+![Competitions tab, dark theme](docs/screenshots/competitions.png)
+
+**Calendar:** package, ship, deadline and judging dates for the month.
+
+![Calendar tab](docs/screenshots/calendar.png)
+
+**Beers:** every saved beer, the competitions it's entered in, and its best score.
+
+![Beers tab](docs/screenshots/beers.png)
+
+**All Entries:** every beer in every competition, with scores, awards and score sheets.
+
+![All Entries tab](docs/screenshots/entries.png)
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/add-beers.png" alt="Add Beers to a competition dialog"><br><sub>Add saved beers to a competition</sub></td>
+    <td><img src="docs/screenshots/edit-entry.png" alt="Edit Beer Entry dialog"><br><sub>Record a score, award, judge notes and score sheets</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/competitions-light.png" alt="Competitions tab, light theme"><br><sub>Light theme</sub></td>
+  </tr>
+</table>
+
 ## Stack
 
 - **Backend:** Python 3.12, FastAPI, Uvicorn, standard-library `sqlite3` (rollback journal with the `unix-dotfile` VFS, so the database can live on a CIFS/NFS share)
