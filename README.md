@@ -15,37 +15,99 @@ Fast, lightweight web application for tracking homebrew beer competitions, prep/
 - `entries` (one beer in one competition): `id`, `competition_id` (FK -> `competitions.id` ON DELETE CASCADE), `beer_id` (FK -> `beers.id`), `beer_name`, `bjcp_style`, `batch_notes` (a copy of the beer's fields, kept in step), `entry_status` (`Shipped` | `Judged` for this competition, otherwise a copy of the beer's `status`), `score` (0–50), `award` (`None` | `1st` | `2nd` | `3rd` | `HM` | `BOS`), `judge_notes`, `created_at`, `updated_at`
 - `score_sheets`: `id`, `entry_id` (FK -> `entries.id` ON DELETE CASCADE), `original_filename`, `stored_filename`, `mime_type`, `size_bytes`, `uploaded_at`
 
-## Docker Volume Layout
+## Installing
 
-On the Docker host (`/srv/homebrew-tracker`):
+There are two ways to run Homebrew Tracker on Mac, Windows or Linux:
 
-- `/srv/homebrew-tracker/data:/app/data` — SQLite database (`homebrew.db`)
-- `/srv/homebrew-tracker/uploads:/app/uploads` — uploaded score sheets (PDF, PNG, JPG)
+- **[With Docker](#install-with-docker)**, if you already use Docker or want the app to run in the background on a server or NAS.
+- **[Without Docker](#install-without-docker)**, if you'd rather not learn Docker. You install Python once and double-click a start script.
 
-## Configuration
+Either way, your data lives in two folders next to the app: `data/` (the SQLite database, `homebrew.db`) and `uploads/` (score sheets). Those two folders are everything you need to back up.
 
-Copy `.env.example` to `.env` if you want to customize settings:
+### Get the code
 
-- `APP_PORT` (default `9999`)
-- `TZ` (default `America/Los_Angeles`)
-- `MAX_UPLOAD_MB` (default `15`)
-- `SQLITE_VFS` (default `unix-dotfile`)
-
-## Running with Docker Compose
+Download the repository from GitHub (the green **Code** button, then **Download ZIP**) and unzip it somewhere you'll keep it, such as your Documents folder. Or, with git:
 
 ```bash
-# Both folders must be writable by UID/GID 1000
-mkdir -p /srv/homebrew-tracker/data /srv/homebrew-tracker/uploads
-docker compose up -d --build
+git clone https://github.com/nicatempleton/homebrew-tracker.git
+cd homebrew-tracker
 ```
 
-## Beers and Entries
+### Install with Docker
 
-Add a beer with **+ Beer** and tick the competitions to enter it in, or use **+ Add Beers** on a competition to pick saved beers. Shipped/Judged, score, award, judge notes and score sheets belong to each entry; name, style, brewing status (Planned, Brewing, Conditioning, Packaged) and batch notes belong to the beer.
+1. Install Docker:
+   - **Mac or Windows:** [Docker Desktop](https://www.docker.com/products/docker-desktop/). Start it once and leave it running.
+   - **Linux:** [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin (`docker compose version` should print a version).
+2. Open a terminal (Terminal on Mac, PowerShell on Windows) in the `homebrew-tracker` folder.
+3. Copy the settings file and edit it if you like (see [Settings](#settings) below):
+   - Mac/Linux: `cp .env.example .env`
+   - Windows PowerShell: `Copy-Item .env.example .env`
+4. **Linux only:** create the data folders yourself, owned by your user, and put your IDs in `.env`. If Docker creates them it makes them owned by root and the app can't write to them.
+   ```bash
+   mkdir -p data uploads
+   id -u   # put this number in .env as PUID
+   id -g   # put this number in .env as PGID
+   ```
+5. Build and start it:
+   ```bash
+   docker compose -f docker-compose.example.yml up -d --build
+   ```
+6. Open <http://localhost:9999> in your browser. From another device on your network, use the computer's IP address instead of `localhost`.
 
-On startup, entries from before beers existed are linked to beers: entries with the same name, style and batch notes share one beer.
+[`docker-compose.example.yml`](docker-compose.example.yml) keeps the database in `./data` and score sheets in `./uploads`, next to the compose file. To drop the `-f docker-compose.example.yml` from every command, uncomment `COMPOSE_FILE=docker-compose.example.yml` in `.env`.
 
-API: `GET/POST /api/beers`, `PUT/DELETE /api/beers/{id}`, `POST /api/competitions/{id}/entries` with `{"beer_ids": [...]}`
+Useful commands (add `-f docker-compose.example.yml` unless you set `COMPOSE_FILE`):
+
+- `docker compose logs -f` shows the app's log.
+- `docker compose down` stops it. It starts again on its own after a reboot until you stop it.
+
+**Updating:** get the new code (`git pull`, or download the ZIP again and copy it over the old folder, keeping `data/`, `uploads/` and `.env`), then run the `up -d --build` command again.
+
+#### Settings
+
+Set these in `.env`. All of them are optional.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `APP_PORT` | `9999` | Port on your computer the app is served on. Change it if 9999 is taken, then use `http://localhost:<port>`. Inside the container the app always listens on 8080. |
+| `TZ` | `America/Los_Angeles` | Your time zone, used to work out package and ship reminder dates. Use a name from the [tz database list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), such as `America/Chicago` or `Europe/London`. |
+| `MAX_UPLOAD_MB` | `15` | Largest score sheet you can upload, in megabytes. |
+| `PUID` / `PGID` | `1000` / `1000` | User and group the app runs as inside the container. On Linux they must own `data/` and `uploads/`, or the app can't write its database and uploads; set them from `id -u` and `id -g`, or run `sudo chown -R 1000:1000 data uploads`. Docker Desktop on Mac and Windows maps file ownership for you, so the default works there. |
+| `SQLITE_VFS` | `unix-dotfile` | How SQLite locks the database. The default also works when `data/` is on a network share (SMB/CIFS/NFS). Leave it alone unless you know you need something else. |
+
+### Install without Docker
+
+You need Python 3.12 or newer (3.10 and 3.11 also work). The start script does the rest: the first time it creates a private Python environment in a `.venv` folder and installs what the app needs, which takes a minute and needs internet. After that it starts in a few seconds.
+
+#### 1. Install Python
+
+- **Windows:** download the installer from [python.org/downloads](https://www.python.org/downloads/). On the first screen, tick **Add python.exe to PATH**, then choose **Install Now**.
+- **Mac:** download the macOS installer from [python.org/downloads](https://www.python.org/downloads/) and run it. (The `python3` that comes with macOS may be too old. If you use Homebrew, `brew install python` works too.)
+- **Linux:** most distributions already have Python 3. Make sure the venv module is there:
+  - Debian/Ubuntu/Mint: `sudo apt install python3 python3-venv`
+  - Fedora: `sudo dnf install python3`
+  - Arch: `sudo pacman -S python`
+
+#### 2. Start the app
+
+- **Windows:** open the `homebrew-tracker` folder and double-click **`start.bat`**. If Windows shows "Windows protected your PC", choose **More info**, then **Run anyway**.
+- **Mac:** open **Terminal** (in Applications → Utilities), type `sh ` (with a space after it), drag **`start.sh`** from the `homebrew-tracker` folder into the Terminal window, and press Return.
+- **Linux:** in a terminal, run `sh start.sh` from the `homebrew-tracker` folder.
+
+The script opens <http://localhost:9999> in your browser when the app is ready. If it doesn't, open that address yourself. Leave the window open while you use the app; close it or press **Ctrl+C** to stop. Next time, start it the same way.
+
+To change the port, time zone or upload limit, open the start script in a text editor and change the values in the **Settings you can change** block at the top. The Mac/Linux script uses your computer's time zone; on Windows, set `TZ` there to your [time zone name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). The app only accepts connections from the same computer unless you set `HOST` to `0.0.0.0`.
+
+#### Backups
+
+- In the app, choose **Export / Backup**, then **Full ZIP Backup**. It downloads a ZIP with the database, a JSON export and every uploaded score sheet. Keep a copy somewhere other than this computer.
+- Or stop the app and copy the `data` and `uploads` folders.
+
+#### Updating
+
+1. Stop the app and make a backup (above).
+2. Download the new ZIP and unzip it, then copy your old `data` and `uploads` folders into the new `homebrew-tracker` folder (or run `git pull` if you used git). Copy over your start script settings too, if you changed any.
+3. Start the app again. The script installs any new requirements on its own, and the app updates the database when it starts.
 
 ## Importing a Competition
 
