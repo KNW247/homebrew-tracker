@@ -22,7 +22,9 @@
       <div class="topbar-actions">
         <button id="btnAddCompetition" class="btn btn-primary" type="button">+ Competition</button>
         <button id="btnAddBeer" class="btn btn-secondary" type="button">+ Beer</button>
+        <button id="btnProfile" class="btn btn-ghost" type="button">Profile</button>
         <button id="btnBackup" class="btn btn-ghost" type="button">Export / Backup</button>
+        <a class="btn btn-ghost" href="/guide" target="_blank" rel="noopener">Help</a>
         <button id="btnTheme" class="btn btn-ghost btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
       </div>
     </header>
@@ -46,7 +48,7 @@
         <div id="statScoreDetail" class="stat-sub">No scored entries yet</div>
       </article>
       <article class="stat-card">
-        <div class="stat-label">Medals &amp; Awards</div>
+        <div class="stat-label">Medals</div>
         <div id="statAwardsTotal" class="stat-value">0</div>
         <div id="statAwardsDetail" class="stat-sub">No awards recorded</div>
       </article>
@@ -58,6 +60,7 @@
         <button id="tabCalendar" class="tab-btn" role="tab" aria-selected="false" type="button">Calendar</button>
         <button id="tabBeers" class="tab-btn" role="tab" aria-selected="false" type="button">Beers</button>
         <button id="tabEntries" class="tab-btn" role="tab" aria-selected="false" type="button">All Entries</button>
+        <button id="tabResults" class="tab-btn" role="tab" aria-selected="false" type="button">Results</button>
       </div>
 
       <div class="filters">
@@ -82,13 +85,14 @@
         </select>
         <select id="filterAward" class="input" aria-label="Filter by award">
           <option value="">All Awards</option>
-          <option value="__ANY__">Any Medal / Award</option>
-          <option value="BOS">BOS</option>
+          <option value="__ANY__">Any Placing (incl. HM)</option>
+          <option value="__MEDAL__">Any Medal (1st–3rd)</option>
+          <option value="BOS">Best of Show (any)</option>
           <option value="1st">1st Place</option>
           <option value="2nd">2nd Place</option>
           <option value="3rd">3rd Place</option>
-          <option value="HM">Honorable Mention (HM)</option>
-          <option value="None">No Award</option>
+          <option value="HM">Honorable Mention (any)</option>
+          <option value="None">No Placing</option>
         </select>
         <select id="sortBy" class="input" aria-label="Sort items">
           <option value="deadline_asc">Deadline (Soonest)</option>
@@ -169,6 +173,22 @@
               <option value="judged">Marked Judged</option>
             </select>
           </label>
+          <div class="field span-2 check-row">
+            <label class="check-inline"><input id="compEntered" type="checkbox" /> <span>Entered (registered online)</span></label>
+            <label class="check-inline"><input id="compPaid" type="checkbox" /> <span>Paid</span></label>
+          </div>
+          <label class="field">
+            <span>Entry Fee (per entry)</span>
+            <input id="compEntryFee" class="input" type="number" min="0" max="10000" step="0.01" placeholder="e.g. 12" />
+          </label>
+          <label class="field">
+            <span>Bottles Required (per entry)</span>
+            <input id="compBottles" class="input" type="number" min="0" max="50" step="1" placeholder="e.g. 2" />
+          </label>
+          <label class="field">
+            <span>Shipping Cost (whole shipment)</span>
+            <input id="compShippingCost" class="input" type="number" min="0" max="100000" step="0.01" placeholder="e.g. 35" />
+          </label>
           <label class="field span-2">
             <span>Competition Notes</span>
             <textarea id="compNotes" class="input" rows="3" maxlength="4000" placeholder="Bottle count, labels, shipping address, fee details..."></textarea>
@@ -231,16 +251,38 @@
             <input id="entryScore" class="input" type="number" min="0" max="50" step="0.5" placeholder="—" />
           </label>
           <label class="field">
-            <span>Placement / Award</span>
-            <select id="entryAward" class="input">
-              <option value="None">None</option>
-              <option value="1st">1st Place</option>
-              <option value="2nd">2nd Place</option>
-              <option value="3rd">3rd Place</option>
-              <option value="HM">Honorable Mention (HM)</option>
-              <option value="BOS">Best of Show (BOS)</option>
-            </select>
+            <span>Category Place</span>
+            <select id="entryCategoryPlace" class="input place-select"></select>
           </label>
+          <label class="field">
+            <span>Best of Show Place</span>
+            <select id="entryBosPlace" class="input place-select"></select>
+          </label>
+          <div class="field span-2">
+            <span>Judge Score Sheets (BJCP breakdown)</span>
+            <div class="judge-table-wrap">
+              <table class="judge-table">
+                <thead>
+                  <tr>
+                    <th>Judge</th>
+                    <th title="Aroma, out of 12">Aroma /12</th>
+                    <th title="Appearance, out of 3">Appear. /3</th>
+                    <th title="Flavor, out of 20">Flavor /20</th>
+                    <th title="Mouthfeel, out of 5">Mouth. /5</th>
+                    <th title="Overall impression, out of 10">Overall /10</th>
+                    <th>Total</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="judgeRows"></tbody>
+              </table>
+            </div>
+            <div class="row-actions">
+              <button id="btnAddJudge" class="btn btn-ghost btn-sm" type="button">+ Judge sheet</button>
+              <button id="btnUseJudgeAvg" class="btn btn-ghost btn-sm hidden" type="button">Use average as score</button>
+              <span id="judgeAvgLabel" class="muted-small"></span>
+            </div>
+          </div>
           <label class="field span-2">
             <span>Batch / Recipe Notes</span>
             <textarea id="entryBatchNotes" class="input" rows="2" maxlength="4000" placeholder="Batch #, OG/FG, ABV, yeast, hop bill..."></textarea>
@@ -292,6 +334,19 @@
               <option value="Packaged">Packaged</option>
             </select>
           </label>
+          <label class="field">
+            <span>Batch Number</span>
+            <input id="beerBatchNumber" class="input" type="text" maxlength="50" placeholder="e.g. 42 (unique)" />
+          </label>
+          <label class="field">
+            <span>Bottles Packaged</span>
+            <input id="beerBottles" class="input" type="number" min="0" max="10000" step="1" placeholder="Count when packaged" />
+          </label>
+          <label class="field">
+            <span>Ready Time (days, brew to ship)</span>
+            <input id="beerReadyDays" class="input" type="number" min="1" max="730" step="1" placeholder="Estimated from style" />
+          </label>
+          <p id="beerPlanHint" class="field-hint span-2"></p>
           <label class="field span-2">
             <span>Batch / Recipe Notes</span>
             <textarea id="beerBatchNotes" class="input" rows="2" maxlength="4000" placeholder="Batch #, OG/FG, ABV, yeast, hop bill..."></textarea>
@@ -306,6 +361,34 @@
           <button id="beerDeleteBtn" class="btn btn-danger hidden" type="button">Delete Beer</button>
           <button class="btn btn-ghost" data-close-modal="beerModal" type="button">Cancel</button>
           <button class="btn btn-primary" type="submit">Save Beer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Brewer Profile Modal -->
+  <div id="profileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="profileModalTitle">Brewer Profile</h2>
+        <button class="btn-close" data-close-modal="profileModal" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="profileForm" class="modal-body">
+        <p class="field-hint">Your details for competition registration forms. Use the ⧉ buttons to copy a field.</p>
+        <div class="form-grid">
+          <label class="field"><span>Name</span><span class="copy-field"><input id="profName" class="input" maxlength="200" /><button type="button" class="btn btn-ghost btn-sm" data-copy="profName" title="Copy">⧉</button></span></label>
+          <label class="field"><span>Email</span><span class="copy-field"><input id="profEmail" class="input" type="email" maxlength="200" /><button type="button" class="btn btn-ghost btn-sm" data-copy="profEmail" title="Copy">⧉</button></span></label>
+          <label class="field"><span>Phone</span><span class="copy-field"><input id="profPhone" class="input" maxlength="50" /><button type="button" class="btn btn-ghost btn-sm" data-copy="profPhone" title="Copy">⧉</button></span></label>
+          <label class="field"><span>AHA Member Number</span><span class="copy-field"><input id="profAha" class="input" maxlength="50" /><button type="button" class="btn btn-ghost btn-sm" data-copy="profAha" title="Copy">⧉</button></span></label>
+          <label class="field"><span>BJCP ID</span><span class="copy-field"><input id="profBjcp" class="input" maxlength="50" /><button type="button" class="btn btn-ghost btn-sm" data-copy="profBjcp" title="Copy">⧉</button></span></label>
+          <label class="field"><span>MHP Number</span><span class="copy-field"><input id="profMhp" class="input" maxlength="50" /><button type="button" class="btn btn-ghost btn-sm" data-copy="profMhp" title="Copy">⧉</button></span></label>
+          <label class="field span-2"><span>Mailing Address</span><span class="copy-field"><textarea id="profAddress" class="input" rows="3" maxlength="1000"></textarea><button type="button" class="btn btn-ghost btn-sm" data-copy="profAddress" title="Copy">⧉</button></span></label>
+          <label class="field span-2"><span>Clubs</span><span class="copy-field"><textarea id="profClubs" class="input" rows="2" maxlength="1000" placeholder="One per line"></textarea><button type="button" class="btn btn-ghost btn-sm" data-copy="profClubs" title="Copy">⧉</button></span></label>
+          <label class="field span-2"><span>Circuits</span><span class="copy-field"><textarea id="profCircuits" class="input" rows="2" maxlength="1000" placeholder="e.g. Master Homebrewer Program"></textarea><button type="button" class="btn btn-ghost btn-sm" data-copy="profCircuits" title="Copy">⧉</button></span></label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="profileModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Profile</button>
         </div>
       </form>
     </div>
@@ -373,6 +456,17 @@
           </div>
           <span class="btn btn-secondary">Download .json</span>
         </a>
+        <div class="backup-card">
+          <div>
+            <strong>Calendar Feed (.ics)</strong>
+            <p>Subscribe in your calendar app to see package, ship, deadline, judging and brew-by dates. It updates as you edit.</p>
+            <p><code id="icsUrl"></code></p>
+          </div>
+          <span class="row-actions">
+            <button id="btnCopyIcs" class="btn btn-secondary" type="button">Copy link</button>
+            <a class="btn btn-ghost" href="/api/calendar.ics" download>Download</a>
+          </span>
+        </div>
         <a class="backup-card" href="/api/export/csv">
           <div>
             <strong>Entries CSV Spreadsheet</strong>

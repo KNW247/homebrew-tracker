@@ -298,8 +298,10 @@ def parse_competition_html(raw_html: str, source_url: str) -> dict[str, Any]:
         plain_text,
         re.IGNORECASE,
     )
+    entry_fee = None
     if fee_match:
         note_parts.append(f"Fee: {fee_match.group(1).strip()}")
+        entry_fee = _money(fee_match.group(1))
 
     bottle_count = _extract_bottle_count(plain_text)
     if bottle_count:
@@ -331,8 +333,22 @@ def parse_competition_html(raw_html: str, source_url: str) -> dict[str, Any]:
         "judging_date": judging_date or "",
         "delivery_method": delivery_method,
         "notes": "\n".join(note_parts),
+        "entry_fee": entry_fee,
+        "bottles_per_entry": bottle_count,
         "source_type": "BCOE&M" if "BCOE&M" in plain_text or "shipping_close" in raw_html else "Web Page",
     }
+
+
+def _money(text: str) -> float | None:
+    """The first amount in a fee text such as '$12.00 per entry', or None."""
+    match = re.search(r"(\d+(?:\.\d{1,2})?)", text.replace(",", ""))
+    if not match:
+        return None
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return None
+    return value if 0 <= value <= 10000 else None
 
 
 def bap_competition_key(raw_url: str) -> str | None:
@@ -415,8 +431,10 @@ def parse_bap_competition(data: dict[str, Any], source_url: str, tz_name: str | 
     price = next((p for p in prices if isinstance(p, dict) and p.get("default")), None) or (
         prices[0] if prices and isinstance(prices[0], dict) else None
     )
+    entry_fee = None
     if price and str(price.get("registrationPrice") or "").strip():
         amount = str(price["registrationPrice"]).strip()
+        entry_fee = _money(amount)
         currency = str(price.get("currency") or "").strip().upper()
         fee = f"${amount}" if currency in ("", "USD") else f"{amount} {currency}"
         note_parts.append(f"Fee: {fee} per entry")
@@ -426,7 +444,12 @@ def parse_bap_competition(data: dict[str, Any], source_url: str, tz_name: str | 
         note_parts.append(f"Drop-off/mail-in window: {_bap_window(drop_open, drop_close)}")
     if judge_start or judge_end:
         note_parts.append(f"Judging: {_bap_window(judge_start, judge_end)}")
+    bottles = None
     if str(comp.get("numberOfBottles") or "").strip():
+        try:
+            bottles = int(str(comp["numberOfBottles"]).strip())
+        except ValueError:
+            bottles = None
         note_parts.append(f"Bottles per entry: {str(comp['numberOfBottles']).strip()}")
     if str(comp.get("maxEntriesPerParticipant") or "").strip():
         note_parts.append(f"Max entries per entrant: {str(comp['maxEntriesPerParticipant']).strip()}")
@@ -444,6 +467,8 @@ def parse_bap_competition(data: dict[str, Any], source_url: str, tz_name: str | 
         "judging_date": judge_start,
         "delivery_method": "mail",
         "notes": "\n".join(note_parts),
+        "entry_fee": entry_fee,
+        "bottles_per_entry": bottles if bottles is not None and 0 < bottles <= 50 else None,
         "source_type": "BAP",
     }
 

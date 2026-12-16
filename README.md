@@ -32,6 +32,10 @@ All data shown is made up.
   </tr>
 </table>
 
+## Using the App
+
+See the [user guide](app/docs/user-guide.md) for how to use the tracker day to day: competitions, beers, entries, reminders, results and the calendar feed. The running app shows the same guide under **Help** (`/guide`).
+
 ## Stack
 
 - **Backend:** Python 3.12, FastAPI, Uvicorn, standard-library `sqlite3` (rollback journal with the `unix-dotfile` VFS, so the database can live on a CIFS/NFS share)
@@ -40,9 +44,11 @@ All data shown is made up.
 
 ## Data Model (SQLite)
 
-- `competitions`: `id`, `name`, `organizer`, `location`, `website_url`, `shipping_deadline`, `judging_date`, `prep_lead_days`, `ship_lead_days`, `delivery_method` (`mail` | `dropoff`), `manual_status` (`auto` | `shipped` | `judged`), `notes`, `created_at`, `updated_at`
-- `beers`: `id`, `name`, `bjcp_style`, `batch_notes`, `status` (`Planned` | `Brewing` | `Conditioning` | `Packaged`, shared by all its entries), `created_at`, `updated_at`. A beer is saved once and entered in any number of competitions; deleting a competition keeps its beers.
-- `entries` (one beer in one competition): `id`, `competition_id` (FK -> `competitions.id` ON DELETE CASCADE), `beer_id` (FK -> `beers.id`), `beer_name`, `bjcp_style`, `batch_notes` (a copy of the beer's fields, kept in step), `entry_status` (`Shipped` | `Judged` for this competition, otherwise a copy of the beer's `status`), `score` (0–50), `award` (`None` | `1st` | `2nd` | `3rd` | `HM` | `BOS`), `judge_notes`, `created_at`, `updated_at`
+- `competitions`: `id`, `name`, `organizer`, `location`, `website_url`, `shipping_deadline`, `judging_date`, `prep_lead_days`, `ship_lead_days`, `delivery_method` (`mail` | `dropoff`), `manual_status` (`auto` | `shipped` | `judged`), `notes`, `entered`, `paid` (0/1), `entry_fee`, `bottles_per_entry`, `shipping_cost`, `created_at`, `updated_at`
+- `beers`: `id`, `name`, `bjcp_style`, `batch_notes`, `status` (`Planned` | `Brewing` | `Conditioning` | `Packaged`, shared by all its entries), `batch_number` (unique when given), `bottles_packaged`, `ready_days` (brew-to-ready days; blank uses a BJCP style estimate), `created_at`, `updated_at`. A beer is saved once and entered in any number of competitions; deleting a competition keeps its beers.
+- `entries` (one beer in one competition): `id`, `competition_id` (FK -> `competitions.id` ON DELETE CASCADE), `beer_id` (FK -> `beers.id`), `beer_name`, `bjcp_style`, `batch_notes` (a copy of the beer's fields, kept in step), `entry_status` (`Shipped` | `Judged` for this competition, otherwise a copy of the beer's `status`), `score` (0–50), `category_place` (`None` | `1st` | `2nd` | `3rd`) and `bos_place` (also `HM 1st` | `HM 2nd` | `HM 3rd`); HM category places from older data are kept, `award` (a one-value summary kept for older clients), `judge_notes`, `created_at`, `updated_at`
+- `judge_scores` (one judge's BJCP sheet): `id`, `entry_id` (FK -> `entries.id` ON DELETE CASCADE), `judge_name`, `aroma` (/12), `appearance` (/3), `flavor` (/20), `mouthfeel` (/5), `overall` (/10), `created_at`
+- `app_settings`: `key`, `value`; holds the brewer profile as JSON
 - `score_sheets`: `id`, `entry_id` (FK -> `entries.id` ON DELETE CASCADE), `original_filename`, `stored_filename`, `mime_type`, `size_bytes`, `uploaded_at`
 
 ## Installing
@@ -157,3 +163,4 @@ python -m unittest discover -s tests
 - **Full ZIP Backup:** `GET /api/backup` (SQLite online backup + JSON export + uploaded files)
 - **JSON Export:** `GET /api/export/json`
 - **CSV Export:** `GET /api/export/csv`
+- **Calendar Feed:** `GET /api/calendar.ics` (subscribe to it in a calendar app)
