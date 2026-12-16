@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import sqlite3
 import threading
@@ -226,6 +227,9 @@ def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
         if ("entries", "category_place") in added:
             split = migrate_awards_to_places(conn)
             logger.info("Split awards into category and Best of Show places on %d entries", split)
+        if ("beers", "batch_number") in added:
+            filled = migrate_batch_numbers_from_notes(conn)
+            logger.info("Took batch numbers from batch notes for %d beers", filled)
         # Batch numbers are unique when given; blank ones may repeat.
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_beers_batch_number ON beers(batch_number) "
@@ -244,6 +248,32 @@ def _add_missing_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
             existing[table].add(column)
             added.add((table, column))
     return added
+
+
+_BATCH_IN_NOTES_RE = re.compile(r"\bbatch\s*(?:no\.?|number|#)?\s*#?\s*(\d[\w-]{0,19})\b", re.IGNORECASE)
+
+
+def migrate_batch_numbers_from_notes(conn: sqlite3.Connection) -> int:
+    """Fill a blank batch number from batch notes such as 'Batch 225' or 'Batch #12'.
+
+    The notes are left as they are. A number found on more than one beer is skipped, since
+    batch numbers must be unique. Returns how many beers got one.
+    """
+    found: dict[int, str] = {}
+    for row in conn.execute("SELECT id, batch_notes FROM beers WHERE batch_number = ''"):
+        match = _BATCH_IN_NOTES_RE.search(row["batch_notes"] or "")
+        if match:
+            found[int(row["id"])] = match.group(1)
+    counts: dict[str, int] = {}
+    for number in found.values():
+        counts[number] = counts.get(number, 0) + 1
+    taken = {r["batch_number"] for r in conn.execute("SELECT batch_number FROM beers WHERE batch_number <> ''")}
+    filled = 0
+    for beer_id, number in found.items():
+        if counts[number] == 1 and number not in taken:
+            conn.execute("UPDATE beers SET batch_number = ? WHERE id = ?", (number, beer_id))
+            filled += 1
+    return filled
 
 
 def migrate_awards_to_places(conn: sqlite3.Connection) -> int:

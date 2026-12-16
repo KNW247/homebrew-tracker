@@ -173,7 +173,10 @@ class TestMigration(unittest.TestCase):
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
                 INSERT INTO competitions VALUES (1, 'Cup', '', '', '', '2026-01-01', '', 28, 5, 'mail',
                     'auto', 'keep me', 'x', 'x');
-                INSERT INTO beers VALUES (1, 'Pils', '', '', 'Packaged', 'x', 'x');
+                INSERT INTO beers VALUES (1, 'Pils', '', 'Batch 225, Wyeast 2124', 'Packaged', 'x', 'x');
+                INSERT INTO beers VALUES (2, 'Ale', '', 'batch #7', 'Planned', 'x', 'x');
+                INSERT INTO beers VALUES (3, 'Ale 2', '', 'Batch 7 again', 'Planned', 'x', 'x');
+                INSERT INTO beers VALUES (4, 'Stout', '', 'no number', 'Planned', 'x', 'x');
                 INSERT INTO entries VALUES (1, 1, 1, 'Pils', '', '', 'Judged', 44, 'BOS', '', 'x', 'x');
                 INSERT INTO entries VALUES (2, 1, 1, 'Pils', '', '', 'Judged', 38, '2nd', '', 'x', 'x');
                 INSERT INTO entries VALUES (3, 1, 1, 'Pils', '', '', 'Judged', 30, 'None', '', 'x', 'x');
@@ -194,7 +197,11 @@ class TestMigration(unittest.TestCase):
             self.assertEqual(comp["notes"], "keep me")
             self.assertEqual(comp["entered"], 0)
             self.assertIsNone(comp["entry_fee"])
-            self.assertEqual(beer["batch_number"], "")
+            self.assertEqual(beer["batch_number"], "225")
+            self.assertEqual(beer["batch_notes"], "Batch 225, Wyeast 2124")
+            with db.get_connection(path, vfs="") as conn:
+                numbers = [r[0] for r in conn.execute("SELECT batch_number FROM beers ORDER BY id")]
+            self.assertEqual(numbers, ["225", "", "", ""])  # 7 is on two beers, so neither gets it
             self.assertIsNone(beer["bottles_packaged"])
 
 
