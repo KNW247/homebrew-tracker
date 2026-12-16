@@ -77,7 +77,8 @@
     entryBeerHint: document.getElementById("entryBeerHint"),
     entryBeerName: document.getElementById("entryBeerName"),
     entryStyle: document.getElementById("entryStyle"),
-    entryStatus: document.getElementById("entryStatus"),
+    entryBeerStatus: document.getElementById("entryBeerStatus"),
+    entryCompStatus: document.getElementById("entryCompStatus"),
     entryScore: document.getElementById("entryScore"),
     entryAward: document.getElementById("entryAward"),
     entryBatchNotes: document.getElementById("entryBatchNotes"),
@@ -99,6 +100,7 @@
     beerName: document.getElementById("beerName"),
     beerStyle: document.getElementById("beerStyle"),
     beerBatchNotes: document.getElementById("beerBatchNotes"),
+    beerStatus: document.getElementById("beerStatus"),
     beerCompChecks: document.getElementById("beerCompChecks"),
     beerEditHint: document.getElementById("beerEditHint"),
     beerDeleteBtn: document.getElementById("beerDeleteBtn"),
@@ -705,7 +707,7 @@
                     : "—";
                   return `
                     <tr>
-                      <td><div class="beer-name">${escapeHtml(beer.name)}</div>${batch}</td>
+                      <td><div class="beer-name">${escapeHtml(beer.name)} <span class="badge badge-upcoming">${escapeHtml(beer.status || "Planned")}</span></div>${batch}</td>
                       <td>${escapeHtml(beer.bjcp_style) || '<span class="muted-small">—</span>'}</td>
                       <td>${comps}</td>
                       <td class="score-cell">${best}</td>
@@ -1079,14 +1081,16 @@
       els.entryBeerName.value = beer.name;
       els.entryStyle.value = beer.bjcp_style || "";
       els.entryBatchNotes.value = beer.batch_notes || "";
+      els.entryBeerStatus.value = beer.status || "Planned";
       const others = (beer.entries || []).filter((e) => String(e.entry_id) !== els.entryId.value).length;
       els.entryBeerHint.textContent = others
-        ? `Name, style and batch notes belong to the beer. Changing them here changes them in its ${others} other competition${others === 1 ? "" : "s"} too.`
-        : "Name, style and batch notes belong to the beer and follow it into any competition.";
+        ? `Name, style, beer status and batch notes belong to the beer. Changing them here changes them in its ${others} other competition${others === 1 ? "" : "s"} too.`
+        : "Name, style, beer status and batch notes belong to the beer and follow it into any competition.";
     } else if (value === "new") {
       els.entryBeerName.value = "";
       els.entryStyle.value = "";
       els.entryBatchNotes.value = "";
+      els.entryBeerStatus.value = "Planned";
       els.entryBeerHint.textContent = "A new beer is saved, so you can enter it in other competitions later.";
     }
   }
@@ -1118,7 +1122,9 @@
       els.entryCompetition.value = String(entry.competition_id);
       els.entryBeerName.value = entry.beer_name;
       els.entryStyle.value = entry.bjcp_style || "";
-      els.entryStatus.value = entry.entry_status || "Planned";
+      const shippedOrJudged = entry.entry_status === "Shipped" || entry.entry_status === "Judged";
+      els.entryCompStatus.value = shippedOrJudged ? entry.entry_status : "";
+      els.entryBeerStatus.value = shippedOrJudged ? "Packaged" : entry.entry_status || "Planned";
       els.entryScore.value = entry.score !== null && entry.score !== undefined ? String(entry.score) : "";
       els.entryAward.value = entry.award || "None";
       els.entryBatchNotes.value = entry.batch_notes || "";
@@ -1129,7 +1135,8 @@
       els.entryId.value = "";
       if (defaultCompId) els.entryCompetition.value = String(defaultCompId);
       els.entryBeer.value = "new";
-      els.entryStatus.value = "Planned";
+      els.entryBeerStatus.value = "Planned";
+      els.entryCompStatus.value = "";
       els.entryAward.value = "None";
       state.editingEntrySheets = [];
     }
@@ -1147,6 +1154,9 @@
       els.beerName.value = beer.name;
       els.beerStyle.value = beer.bjcp_style || "";
       els.beerBatchNotes.value = beer.batch_notes || "";
+      els.beerStatus.value = beer.status || "Planned";
+    } else {
+      els.beerStatus.value = "Planned";
     }
     els.beerCompChecks.innerHTML = state.competitions.length
       ? state.competitions
@@ -1163,7 +1173,7 @@
       : `<span class="muted-small">No competitions yet. You can enter this beer later.</span>`;
     const entryCount = beer ? (beer.entries || []).length : 0;
     els.beerEditHint.textContent = beer && entryCount
-      ? `Changes to the name, style and notes show in all ${entryCount} competition${entryCount === 1 ? "" : "s"} it's entered in. To take it out of one, delete that entry.`
+      ? `Changes to the name, style, status and notes show in all ${entryCount} competition${entryCount === 1 ? "" : "s"} it's entered in. To take it out of one, delete that entry.`
       : "";
     els.beerDeleteBtn.classList.toggle("hidden", !beer);
     els.beerDeleteBtn.disabled = Boolean(entryCount);
@@ -1311,6 +1321,7 @@
         name: els.beerName.value,
         bjcp_style: els.beerStyle.value,
         batch_notes: els.beerBatchNotes.value,
+        status: els.beerStatus.value,
       };
       try {
         if (id) {
@@ -1502,7 +1513,8 @@
         competition_id: Number(els.entryCompetition.value),
         beer_name: els.entryBeerName.value,
         bjcp_style: els.entryStyle.value,
-        entry_status: els.entryStatus.value,
+        beer_status: els.entryBeerStatus.value,
+        entry_status: els.entryCompStatus.value || els.entryBeerStatus.value,
         score: els.entryScore.value === "" ? null : Number(els.entryScore.value),
         award: els.entryAward.value,
         batch_notes: els.entryBatchNotes.value,

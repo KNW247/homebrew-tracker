@@ -135,6 +135,52 @@ class TestApi(unittest.TestCase):
             self.client.delete(f"/api/entries/{e['id']}")
         self.assertEqual(self.client.delete(f"/api/beers/{beer['id']}").status_code, 200)
 
+    def test_brewing_status_is_shared_but_shipped_is_per_competition(self) -> None:
+        cup, fest, show = self._comp("Cup"), self._comp("Fest"), self._comp("Show")
+        beer = self.client.post(
+            "/api/beers", json={"name": "Rauch", "competition_ids": [cup, fest]}
+        ).json()
+        self.assertEqual(beer["status"], "Planned")
+        by_comp = {e["competition_id"]: e for e in self.client.get("/api/entries").json()}
+
+        # Setting the beer's status on one entry moves every entry of the beer.
+        res = self.client.put(
+            f"/api/entries/{by_comp[cup]['id']}",
+            json={"competition_id": cup, "beer_id": beer["id"], "beer_status": "Conditioning",
+                  "entry_status": "Conditioning"},
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        statuses = {e["competition_id"]: e["entry_status"] for e in self.client.get("/api/entries").json()}
+        self.assertEqual(statuses, {cup: "Conditioning", fest: "Conditioning"})
+
+        # Shipped stays on its own competition, and later brewing changes leave it alone.
+        self.client.put(
+            f"/api/entries/{by_comp[cup]['id']}",
+            json={"competition_id": cup, "beer_id": beer["id"], "beer_status": "Packaged",
+                  "entry_status": "Shipped"},
+        )
+        self.client.put(f"/api/beers/{beer['id']}", json={"name": "Rauch", "status": "Brewing"})
+        statuses = {e["competition_id"]: e["entry_status"] for e in self.client.get("/api/entries").json()}
+        self.assertEqual(statuses, {cup: "Shipped", fest: "Brewing"})
+
+        # A beer added to another competition takes the beer's status; a beer PUT without
+        # status leaves it unchanged.
+        self.client.post(f"/api/competitions/{show}/entries", json={"beer_ids": [beer["id"]]})
+        self.client.put(f"/api/beers/{beer['id']}", json={"name": "Rauch 2"})
+        statuses = {e["competition_id"]: e["entry_status"] for e in self.client.get("/api/entries").json()}
+        self.assertEqual(statuses, {cup: "Shipped", fest: "Brewing", show: "Brewing"})
+        self.assertEqual(self.client.get("/api/beers").json()[0]["status"], "Brewing")
+
+        # Older clients send a brewing stage as entry_status: it goes on the beer.
+        self.client.put(
+            f"/api/entries/{by_comp[fest]['id']}",
+            json={"competition_id": fest, "beer_id": beer["id"], "entry_status": "Packaged"},
+        )
+        statuses = {e["competition_id"]: e["entry_status"] for e in self.client.get("/api/entries").json()}
+        self.assertEqual(statuses, {cup: "Shipped", fest: "Packaged", show: "Packaged"})
+        bad = self.client.put(f"/api/beers/{beer['id']}", json={"name": "x", "status": "Shipped"})
+        self.assertEqual(bad.status_code, 422)
+
     def test_remove_all_entries_keeps_beers(self) -> None:
         cup, fest = self._comp("Cup"), self._comp("Fest")
         beer = self.client.post(

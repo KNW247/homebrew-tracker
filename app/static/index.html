@@ -210,33 +210,37 @@
             <input id="entryStyle" class="input" type="text" list="bjcpStylesList" maxlength="150" placeholder="e.g. 5D - German Pils" />
           </label>
           <label class="field">
-            <span>Entry Status</span>
-            <select id="entryStatus" class="input">
+            <span>Beer Status</span>
+            <select id="entryBeerStatus" class="input">
               <option value="Planned">Planned</option>
               <option value="Brewing">Brewing</option>
               <option value="Conditioning">Conditioning</option>
               <option value="Packaged">Packaged</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>In This Competition</span>
+            <select id="entryCompStatus" class="input">
+              <option value="">Not shipped yet</option>
               <option value="Shipped">Shipped</option>
               <option value="Judged">Judged</option>
             </select>
           </label>
-          <div class="form-split">
-            <label class="field">
-              <span>Score (0–50)</span>
-              <input id="entryScore" class="input" type="number" min="0" max="50" step="0.5" placeholder="—" />
-            </label>
-            <label class="field">
-              <span>Placement / Award</span>
-              <select id="entryAward" class="input">
-                <option value="None">None</option>
-                <option value="1st">1st Place</option>
-                <option value="2nd">2nd Place</option>
-                <option value="3rd">3rd Place</option>
-                <option value="HM">Honorable Mention (HM)</option>
-                <option value="BOS">Best of Show (BOS)</option>
-              </select>
-            </label>
-          </div>
+          <label class="field">
+            <span>Score (0–50)</span>
+            <input id="entryScore" class="input" type="number" min="0" max="50" step="0.5" placeholder="—" />
+          </label>
+          <label class="field">
+            <span>Placement / Award</span>
+            <select id="entryAward" class="input">
+              <option value="None">None</option>
+              <option value="1st">1st Place</option>
+              <option value="2nd">2nd Place</option>
+              <option value="3rd">3rd Place</option>
+              <option value="HM">Honorable Mention (HM)</option>
+              <option value="BOS">Best of Show (BOS)</option>
+            </select>
+          </label>
           <label class="field span-2">
             <span>Batch / Recipe Notes</span>
             <textarea id="entryBatchNotes" class="input" rows="2" maxlength="4000" placeholder="Batch #, OG/FG, ABV, yeast, hop bill..."></textarea>
@@ -278,6 +282,15 @@
           <label class="field">
             <span>BJCP Style</span>
             <input id="beerStyle" class="input" type="text" list="bjcpStylesList" maxlength="150" placeholder="e.g. 5D - German Pils" />
+          </label>
+          <label class="field">
+            <span>Beer Status</span>
+            <select id="beerStatus" class="input">
+              <option value="Planned">Planned</option>
+              <option value="Brewing">Brewing</option>
+              <option value="Conditioning">Conditioning</option>
+              <option value="Packaged">Packaged</option>
+            </select>
           </label>
           <label class="field span-2">
             <span>Batch / Recipe Notes</span>
