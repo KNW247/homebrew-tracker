@@ -1,31 +1,51 @@
 # Homebrew Competition Tracker
 
-Fast, lightweight web application for tracking homebrew beer competitions, prep/shipping deadlines, entries, scores, awards, and uploaded score sheets.
+Fast, lightweight web application for tracking homebrew beer competitions: package and ship deadlines, entries, bottle inventory, scores, BJCP score sheet breakdowns, awards and results.
+
+## Features
+
+- **Competitions** with shipping or drop-off deadlines, judging dates, package and ship reminders, Entered and Paid status, entry fees, bottles per entry and shipping cost. Paste a BCOE&M or Beer Awards Platform link to import one.
+- **Beers** saved once and entered in any number of competitions, each with a brewing status, a unique batch number and a brew-by date worked out from the earliest ship date and the style's ready time.
+- **Bottle inventory:** bottles in stock, reserved for upcoming competitions and free to enter, for each beer and in total.
+- **Scores and awards:** a score, a category place (1st to 3rd) and a separate Best of Show place (1st to 3rd, or an Honorable Mention ranked 1st to 3rd) for every entry, plus uploaded score sheets.
+- **BJCP breakdowns:** record each judge's aroma, appearance, flavor, mouthfeel and overall points, and use their average as the score.
+- **Results tab:** medals, medal rate, average score, money spent and cost per medal, a score trend, most medals by beer, style and competition, and batch comparison for rebrews of the same beer.
+- **Reminders** for beers to package or ship, unpaid entries, and competitions past their judging date that were never marked Shipped or Judged.
+- **Calendar** tab and a `.ics` calendar feed you can subscribe to.
+- **Brewer profile** with your address, club and circuit memberships, AHA, BJCP and MHP numbers, each one click to copy into a registration form.
+- Light and dark themes, a built-in Help guide, ZIP backups and JSON/CSV exports.
 
 ## Screenshots
 
 All data shown is made up.
 
-**Competitions:** each competition shows its package and ship dates, status and entries. Cards can be minimized to just the dates.
+**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs and entries. Cards can be minimized to just the dates, as the judged ones are here.
 
 ![Competitions tab, dark theme](docs/screenshots/competitions.png)
 
-**Calendar:** package, ship, deadline and judging dates for the month.
+**Results:** medals, costs, score trend, medals by beer, style and competition, BJCP section averages and batch comparison.
 
-![Calendar tab](docs/screenshots/calendar.png)
+![Results tab](docs/screenshots/results.png)
 
-**Beers:** every saved beer, the competitions it's entered in, and its best score.
+**Beers:** every saved beer with its batch number, the competitions it's entered in, its bottle inventory or brew-by date, and its best score.
 
-![Beers tab](docs/screenshots/beers.png)
+![Beers tab with bottle inventory](docs/screenshots/beers.png)
 
-**All Entries:** every beer in every competition, with scores, awards and score sheets.
+**All Entries:** every beer in every competition, with scores, category and Best of Show places, and score sheets.
 
 ![All Entries tab](docs/screenshots/entries.png)
 
+**Calendar:** package, ship, deadline, judging and brew-by dates for the month.
+
+![Calendar tab](docs/screenshots/calendar.png)
+
 <table>
   <tr>
+    <td colspan="2"><img src="docs/screenshots/edit-entry.png" alt="Edit Beer Entry dialog with BJCP judge score sheets"><br><sub>Record a score, category and Best of Show places, each judge's BJCP breakdown, notes and score sheets</sub></td>
+  </tr>
+  <tr>
     <td><img src="docs/screenshots/add-beers.png" alt="Add Beers to a competition dialog"><br><sub>Add saved beers to a competition</sub></td>
-    <td><img src="docs/screenshots/edit-entry.png" alt="Edit Beer Entry dialog"><br><sub>Record a score, award, judge notes and score sheets</sub></td>
+    <td><img src="docs/screenshots/profile.png" alt="Brewer Profile dialog"><br><sub>Brewer profile, with copy buttons for registration forms</sub></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/competitions-light.png" alt="Competitions tab, light theme"><br><sub>Light theme</sub></td>
@@ -144,6 +164,8 @@ To change the port, time zone or upload limit, open the start script in a text e
 1. Stop the app and make a backup (above).
 2. Download the new ZIP and unzip it, then copy your old `data` and `uploads` folders into the new `homebrew-tracker` folder (or run `git pull` if you used git). Copy over your start script settings too, if you changed any.
 3. Start the app again. The script installs any new requirements on its own, and the app updates the database when it starts.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Importing a Competition
 
