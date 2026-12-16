@@ -153,6 +153,11 @@
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  // Display text for a status; the stored/API value stays the same.
+  function statusLabel(status) {
+    return status === "Prep Soon" ? "Package Soon" : status;
+  }
+
   function statusBadgeClass(status) {
     const map = {
       "Prep Soon": "badge-prep-soon",
@@ -262,7 +267,7 @@
     const compParts = [];
     if (cs["Overdue"]) compParts.push(`${cs["Overdue"]} overdue`);
     if (cs["Pack & Ship"]) compParts.push(`${cs["Pack & Ship"]} pack & ship`);
-    if (cs["Prep Soon"]) compParts.push(`${cs["Prep Soon"]} prep soon`);
+    if (cs["Prep Soon"]) compParts.push(`${cs["Prep Soon"]} package soon`);
     if (cs["Shipped"]) compParts.push(`${cs["Shipped"]} shipped`);
     if (cs["Judged"]) compParts.push(`${cs["Judged"]} judged`);
     els.statCompsDetail.textContent = compParts.length ? compParts.join(" · ") : "No active competitions";
@@ -305,7 +310,7 @@
           .map(
             (c) => `
           <button class="reminder-chip" type="button" data-filter-status="${escapeHtml(c.status)}">
-            <span class="badge ${statusBadgeClass(c.status)}">${escapeHtml(c.status)}</span>
+            <span class="badge ${statusBadgeClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span>
             <span>${escapeHtml(c.name)}</span>
             <span class="muted-small">(${escapeHtml(formatCountdown(c))})</span>
           </button>`
@@ -542,7 +547,7 @@
                   <button class="btn btn-ghost btn-sm comp-toggle" type="button" data-action="toggle-comp" data-comp-id="${comp.id}"
                     aria-expanded="${collapsed ? "false" : "true"}" title="${collapsed ? "Maximize: show the beer entries" : "Minimize: hide the beer entries"}">${collapsed ? "+" : "\u2212"}</button>
                   <h2 class="comp-title">${escapeHtml(comp.name)}</h2>
-                  <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(comp.status)}</span>
+                  <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(statusLabel(comp.status))}</span>
                   <span class="badge badge-upcoming">${escapeHtml(deliveryLabel)}</span>
                   <span class="muted-small">${escapeHtml(formatCountdown(comp))}</span>
                 </div>
@@ -562,7 +567,7 @@
             </div>
             <div class="comp-dates-bar">
               <div class="date-pill">
-                <strong>Prep / Brew (${comp.prep_lead_days}d lead)</strong>
+                <strong>Package/Bottle (${comp.prep_lead_days}d lead)</strong>
                 <span>${escapeHtml(formatDate(comp.prep_date))}</span>
               </div>
               <div class="date-pill">
@@ -727,7 +732,7 @@
     "August", "September", "October", "November", "December"];
   const CAL_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const CAL_TYPES = [
-    { key: "prep", label: "Prep / brew" },
+    { key: "prep", label: "Package/Bottle" },
     { key: "ship", label: "Target ship / drop-off" },
     { key: "deadline", label: "Shipping / drop-off deadline" },
     { key: "judging", label: "Judging" },
@@ -753,7 +758,7 @@
   function calendarEventsFor(comp) {
     const dropoff = comp.delivery_method === "dropoff";
     const events = [
-      { type: "prep", date: comp.prep_date, label: "Prep" },
+      { type: "prep", date: comp.prep_date, label: "Package/Bottle" },
       { type: "ship", date: comp.target_ship_date, label: dropoff ? "Drop off" : "Ship" },
       { type: "deadline", date: comp.shipping_deadline, label: dropoff ? "Drop-off deadline" : "Ship deadline" },
       { type: "judging", date: comp.judging_date, label: "Judging" },
@@ -934,7 +939,7 @@
     const prepDays = Number(els.compPrepDays.value || 0);
     const shipDays = Number(els.compShipDays.value || 0);
     if (!deadline) {
-      els.compSchedulePreview.textContent = "Choose a shipping deadline to preview prep & ship dates.";
+      els.compSchedulePreview.textContent = "Choose a shipping deadline to preview package & ship dates.";
       return;
     }
     const [y, m, d] = deadline.split("-").map(Number);
@@ -942,7 +947,7 @@
     const prepIso = new Date(baseMs - prepDays * 86400000).toISOString().slice(0, 10);
     const shipIso = new Date(baseMs - shipDays * 86400000).toISOString().slice(0, 10);
     els.compSchedulePreview.innerHTML = `
-      <span><strong>Prep Date:</strong> ${escapeHtml(formatDate(prepIso))}</span>
+      <span><strong>Package/Bottle Date:</strong> ${escapeHtml(formatDate(prepIso))}</span>
       <span><strong>Target Ship Date:</strong> ${escapeHtml(formatDate(shipIso))}</span>
       <span><strong>Deadline:</strong> ${escapeHtml(formatDate(deadline))}</span>
     `;
