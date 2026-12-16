@@ -34,6 +34,8 @@ from app.logic import (
     validate_and_detect_upload,
 )
 
+BEER_STATUSES = db.BEER_STATUSES
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 _ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
@@ -114,6 +116,8 @@ class BeerPayload(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     bjcp_style: str = Field(default="", max_length=150)
     batch_notes: str = Field(default="", max_length=4000)
+    # Brewing status, shared by every competition the beer is in. Left out: unchanged.
+    status: str | None = Field(default=None)
     # Only read when a beer is created: enter it in these competitions straight away.
     competition_ids: list[int] = Field(default_factory=list, max_length=200)
 
@@ -121,6 +125,14 @@ class BeerPayload(BaseModel):
     @classmethod
     def _strip_text(cls, value: Any) -> str:
         return "" if value is None else str(value).strip()
+
+
+    @field_validator("status")
+    @classmethod
+    def _validate_status(cls, value: str | None) -> str | None:
+        if value is not None and value not in BEER_STATUSES:
+            raise ValueError(f"status must be one of {BEER_STATUSES}")
+        return value
 
 
 class AddBeersPayload(BaseModel):
@@ -139,7 +151,12 @@ class EntryPayload(BaseModel):
     beer_name: str = Field(default="", max_length=200)
     bjcp_style: str = Field(default="", max_length=150)
     batch_notes: str = Field(default="", max_length=4000)
+    # Shipped or Judged for this competition; any other value means "not yet", and the entry
+    # shows its beer's brewing status. Older clients send a brewing stage here instead of
+    # beer_status, and it is set on the beer.
     entry_status: str = Field(default="Planned")
+    # The beer's brewing status (Planned .. Packaged), shared by all its competitions.
+    beer_status: str | None = Field(default=None)
     score: float | None = Field(default=None, ge=0.0, le=50.0)
     award: str = Field(default="None")
     judge_notes: str = Field(default="", max_length=4000)
@@ -161,6 +178,13 @@ class EntryPayload(BaseModel):
     def _validate_entry_status(cls, value: str) -> str:
         if value not in ENTRY_STATUSES:
             raise ValueError(f"entry_status must be one of {ENTRY_STATUSES}")
+        return value
+
+    @field_validator("beer_status")
+    @classmethod
+    def _validate_beer_status(cls, value: str | None) -> str | None:
+        if value is not None and value not in BEER_STATUSES:
+            raise ValueError(f"beer_status must be one of {BEER_STATUSES}")
         return value
 
     @field_validator("award")

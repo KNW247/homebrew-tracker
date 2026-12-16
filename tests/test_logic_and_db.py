@@ -277,5 +277,45 @@ class TestLogicAndDb(unittest.TestCase):
             self.assertIsNone(by_id[2]["score"])
 
 
+    def test_brewing_status_migrates_to_beers(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "pre-status.db"
+            db.init_db(db_path)
+            conn = sqlite3.connect(str(db_path))
+            # Drop beers.status to look like a database from before this change.
+            conn.executescript(
+                """
+                ALTER TABLE beers DROP COLUMN status;
+                INSERT INTO competitions (id, name, shipping_deadline, created_at, updated_at)
+                    VALUES (1, 'A', '2027-01-15', 'x', 'x'), (2, 'B', '2027-01-21', 'x', 'x'),
+                           (3, 'C', '2027-02-01', 'x', 'x');
+                INSERT INTO beers (id, name, created_at, updated_at) VALUES
+                    (1, 'Spezzy', 'x', 'x'), (2, 'Kolsch', 'x', 'x'), (3, 'Idle', 'x', 'x');
+                INSERT INTO entries (competition_id, beer_id, beer_name, entry_status, created_at, updated_at) VALUES
+                    (1, 1, 'Spezzy', 'Planned', 'x', 'x'),
+                    (2, 1, 'Spezzy', 'Conditioning', 'x', 'x'),
+                    (1, 2, 'Kolsch', 'Brewing', 'x', 'x'),
+                    (2, 2, 'Kolsch', 'Judged', 'x', 'x'),
+                    (3, 2, 'Kolsch', 'Planned', 'x', 'x');
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            db.init_db(db_path)
+            db.init_db(db_path)  # a second start changes nothing
+            with db.get_connection(db_path) as dconn:
+                beers = {b["id"]: b["status"] for b in db.fetch_all_beers(dconn)}
+                entries = [(e["beer_id"], e["competition_id"], e["entry_status"])
+                           for e in db.fetch_all_entries(dconn)]
+            self.assertEqual(beers, {1: "Conditioning", 2: "Packaged", 3: "Planned"})
+            self.assertEqual(
+                sorted(entries),
+                [(1, 1, "Conditioning"), (1, 2, "Conditioning"),
+                 (2, 1, "Packaged"), (2, 2, "Judged"), (2, 3, "Packaged")],
+            )
+
 if __name__ == "__main__":
     unittest.main()

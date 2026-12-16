@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS beers (
     name TEXT NOT NULL,
     bjcp_style TEXT NOT NULL DEFAULT '',
     batch_notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Planned',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -45,6 +46,8 @@ CREATE TABLE IF NOT EXISTS beers (
 -- An entry is one beer entered in one competition. beer_name, bjcp_style and batch_notes
 -- are a copy of the beer's fields, kept in step on every write, so a database migrated to
 -- beers still reads correctly in versions of the app that predate them.
+-- entry_status is Shipped or Judged for this competition, or else a copy of the beer's
+-- brewing status (Planned .. Packaged), kept in step the same way.
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
@@ -149,6 +152,50 @@ def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
         merged = migrate_entries_to_beers(conn)
         if merged:
             logger.info("Linked %d existing entries to shared beers", merged)
+        beer_cols = {row["name"] for row in conn.execute("PRAGMA table_info(beers)").fetchall()}
+        if "status" not in beer_cols:
+            conn.execute("ALTER TABLE beers ADD COLUMN status TEXT NOT NULL DEFAULT 'Planned'")
+            moved = migrate_status_to_beers(conn)
+            logger.info("Moved brewing status onto %d beers", moved)
+
+
+BEER_STATUSES = ("Planned", "Brewing", "Conditioning", "Packaged")
+COMPETITION_ENTRY_STATUSES = ("Shipped", "Judged")
+
+
+def migrate_status_to_beers(conn: sqlite3.Connection) -> int:
+    """Give each beer the furthest brewing stage any of its entries reached.
+
+    An entry already Shipped or Judged counts as Packaged and keeps its own status. Every
+    other entry of the beer then takes the beer's status. Returns how many beers were set.
+    """
+    rank = {s: i for i, s in enumerate(BEER_STATUSES)}
+    best: dict[int, int] = {}
+    for row in conn.execute("SELECT beer_id, entry_status FROM entries WHERE beer_id IS NOT NULL"):
+        st = row["entry_status"]
+        r = rank["Packaged"] if st in COMPETITION_ENTRY_STATUSES else rank.get(st, 0)
+        best[int(row["beer_id"])] = max(r, best.get(int(row["beer_id"]), 0))
+    for beer_id, r in best.items():
+        set_beer_status(conn, beer_id, BEER_STATUSES[r], touch=False)
+    return len(best)
+
+
+def set_beer_status(conn: sqlite3.Connection, beer_id: int, status: str, touch: bool = True) -> None:
+    """Set a beer's brewing status and copy it to its entries not yet Shipped or Judged."""
+    if touch:
+        conn.execute("UPDATE beers SET status = ?, updated_at = ? WHERE id = ?",
+                     (status, utc_now_iso(), beer_id))
+    else:
+        conn.execute("UPDATE beers SET status = ? WHERE id = ?", (status, beer_id))
+    conn.execute(
+        "UPDATE entries SET entry_status = ? WHERE beer_id = ? "
+        "AND entry_status NOT IN ('Shipped', 'Judged')",
+        (status, beer_id),
+    )
+
+
+def _entry_status_for(beer_status: str, requested: str | None) -> str:
+    return requested if requested in COMPETITION_ENTRY_STATUSES else beer_status
 
 
 def _beer_key(name: str, style: str, batch_notes: str) -> tuple[str, str, str]:
@@ -331,10 +378,13 @@ def fetch_beer(conn: sqlite3.Connection, beer_id: int) -> dict[str, Any] | None:
 
 def insert_beer(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
     now = utc_now_iso()
+    status = data.get("status") or "Planned"
+    if status not in BEER_STATUSES:
+        status = "Planned"
     cur = conn.execute(
-        "INSERT INTO beers (name, bjcp_style, batch_notes, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), now, now),
+        "INSERT INTO beers (name, bjcp_style, batch_notes, status, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), status, now, now),
     )
     return int(cur.lastrowid)
 
@@ -352,6 +402,8 @@ def update_beer(conn: sqlite3.Connection, beer_id: int, data: dict[str, Any]) ->
         "UPDATE entries SET beer_name = ?, bjcp_style = ?, batch_notes = ? WHERE beer_id = ?",
         (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), beer_id),
     )
+    if data.get("status") in BEER_STATUSES:
+        set_beer_status(conn, beer_id, data["status"])
     return True
 
 
@@ -375,8 +427,22 @@ def entry_exists_for(conn: sqlite3.Connection, competition_id: int, beer_id: int
     return row is not None
 
 
+def _requested_beer_status(data: dict[str, Any]) -> str | None:
+    """The brewing status an entry write asks for: beer_status, or a brewing-stage
+    entry_status from clients that predate beer_status."""
+    if data.get("beer_status") in BEER_STATUSES:
+        return data["beer_status"]
+    if data.get("entry_status") in BEER_STATUSES:
+        return data["entry_status"]
+    return None
+
+
 def _beer_for_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, Any]:
-    """Return the entry's beer, creating one from beer_name etc. when no beer_id is given."""
+    """Return the entry's beer, creating one from beer_name etc. when no beer_id is given.
+
+    A new beer takes the requested brewing status. An existing beer's status changes only
+    when beer_status is given, so adding a saved beer to a competition never resets it.
+    """
     beer_id = data.get("beer_id")
     if not beer_id:
         beer_id = insert_beer(
@@ -385,8 +451,11 @@ def _beer_for_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str,
                 "name": data["beer_name"],
                 "bjcp_style": data.get("bjcp_style", ""),
                 "batch_notes": data.get("batch_notes", ""),
+                "status": _requested_beer_status(data),
             },
         )
+    elif data.get("beer_status") in BEER_STATUSES:
+        set_beer_status(conn, int(beer_id), data["beer_status"])
     beer = fetch_beer(conn, int(beer_id))
     if beer is None:
         raise ValueError("Beer not found")
@@ -409,7 +478,7 @@ def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
             beer["name"],
             beer["bjcp_style"],
             beer["batch_notes"],
-            data.get("entry_status", "Planned"),
+            _entry_status_for(beer["status"], data.get("entry_status")),
             data.get("score"),
             data.get("award", "None"),
             data.get("judge_notes", ""),
@@ -421,10 +490,18 @@ def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
 
 
 def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) -> bool:
-    """Update an entry's competition, beer and per-competition results."""
-    beer = fetch_beer(conn, int(data["beer_id"]))
-    if beer is None:
+    """Update an entry's competition, beer and per-competition results.
+
+    A brewing status (beer_status, or a brewing-stage entry_status) is set on the beer, so
+    it changes in every competition the beer is in. Shipped and Judged stay on this entry.
+    """
+    if fetch_beer(conn, int(data["beer_id"])) is None:
         raise ValueError("Beer not found")
+    requested = _requested_beer_status(data)
+    if requested:
+        set_beer_status(conn, int(data["beer_id"]), requested)
+    beer = fetch_beer(conn, int(data["beer_id"]))
+    assert beer is not None
     cur = conn.execute(
         """
         UPDATE entries
@@ -438,7 +515,7 @@ def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) 
             beer["name"],
             beer["bjcp_style"],
             beer["batch_notes"],
-            data["entry_status"],
+            _entry_status_for(beer["status"], data.get("entry_status")),
             data["score"],
             data["award"],
             data["judge_notes"],
