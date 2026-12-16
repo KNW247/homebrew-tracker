@@ -31,11 +31,23 @@ Click **+ Beer**, or **+ Add Beers** on a competition card.
 
 - **Beer Status** moves through Planned, Brewing, Conditioning and Packaged. It is shared by every competition the beer is in.
 - **Batch Number** must be unique. Leave it blank if you don't number batches.
-- **Recipe**: give batches of the same recipe the same Recipe name (for example "House Pils") to compare them on the Results tab. Beers with the same name are grouped too.
 - **Bottles Packaged**: how many bottles you filled. When you set a beer to Packaged without a count, the app asks for one.
+- To compare batches of the same recipe on the Results tab, give them the same beer name and different batch numbers.
 - **Ready Time**: days from brew day until the beer is ready to send. Leave it blank to use an estimate for the BJCP style (for example about 42 days for a lager, 21 for an American IPA).
 
 Tick competitions under **Enter in competitions** to enter the beer straight away.
+
+To delete a beer, open it with **Edit / Enter** and click **Delete Beer**. If it is entered in competitions, those entries (with their scores and score sheets) are deleted too. **Delete All Beers** at the top of the Beers tab deletes every beer and entry but keeps your competitions.
+
+### Bottle inventory
+
+The top of the Beers tab shows your bottles live, and each beer shows its own:
+
+- **In stock**: bottles packaged, less those already sent.
+- **Reserved**: bottles needed by competitions the beer is entered in that haven't shipped yet (bottles per entry, from the competition).
+- **Free**: in stock and not reserved, so available for another competition. A negative number means you are short.
+
+Entering a beer in a competition reserves its bottles. Marking the entry or the competition Shipped takes them out of stock.
 
 ## 4. Follow the schedule
 
@@ -51,7 +63,7 @@ The **Action Reminders** bar at the top lists what needs you now:
 
 - Competitions that are due to package, due to ship or overdue.
 - **Brew By** and **Brew Late**: a Planned beer must be brewed by its brew-by date to be ready for its earliest competition. The brew-by date is that competition's Pack & Ship date less the beer's ready time.
-- **Bottles Short**: a beer has fewer bottles left than its unshipped entries need.
+- **Bottles Short**: a beer has fewer bottles in stock than its competitions have reserved.
 - **Not Paid**: a competition marked Entered but not Paid.
 
 Click a reminder to jump to it.
@@ -62,14 +74,14 @@ When the judging date has passed and a competition was never marked shipped, it 
 
 ## 5. Ship your entries
 
-Click **Mark Shipped** on the competition card, or set **In This Competition** to Shipped on each entry. Once an entry ships, its competition's bottles per entry are subtracted from the beer's bottles left.
+Click **Mark Shipped** on the competition card, or set **In This Competition** to Shipped on each entry. Once an entry or its competition is marked shipped, its bottles leave stock and are no longer reserved.
 
 ## 6. Record results
 
 Open an entry with **Edit**.
 
 - **Score**: the final (consensus) score out of 50.
-- **Category Place**: 1st, 2nd, 3rd, HM (unranked) or HM 1st to 3rd.
+- **Category Place**: 1st, 2nd, 3rd, or HM 1st to 3rd.
 - **Best of Show Place**: the same choices, for a Best of Show placing. A Best of Show beer has usually won 1st in its category, so set both.
 - **Judge Score Sheets**: click **+ Judge sheet** once per judge and fill in aroma (out of 12), appearance (3), flavor (20), mouthfeel (5) and overall impression (10). The total adds up as you type. **Use average as score** copies the judges' average into Score.
 - **Score Sheets**: attach the scanned sheets as PDF, PNG or JPG.
@@ -82,7 +94,7 @@ The **Results** tab shows:
 - A score trend over time. Hover a point to see the beer and competition.
 - Most medals by beer, by style and by competition.
 - Average score by style, and how your judge sheets score in each section.
-- **Batch comparison**: each recipe brewed more than once, batch by batch.
+- **Batch comparison**: each beer name brewed as more than one batch, batch by batch.
 - Every result, newest first. The search box and the award filter work here too.
 
 ## 8. Calendar

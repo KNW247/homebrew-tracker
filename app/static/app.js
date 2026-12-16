@@ -58,11 +58,9 @@
     btnUseJudgeAvg: document.getElementById("btnUseJudgeAvg"),
     judgeAvgLabel: document.getElementById("judgeAvgLabel"),
     beerBatchNumber: document.getElementById("beerBatchNumber"),
-    beerRecipe: document.getElementById("beerRecipe"),
     beerBottles: document.getElementById("beerBottles"),
     beerReadyDays: document.getElementById("beerReadyDays"),
     beerPlanHint: document.getElementById("beerPlanHint"),
-    recipesList: document.getElementById("recipesList"),
     profileModal: document.getElementById("profileModal"),
     profileForm: document.getElementById("profileForm"),
     icsUrl: document.getElementById("icsUrl"),
@@ -345,10 +343,6 @@
     state.summary = data.summary || {};
     state.metrics = data.metrics || null;
     state.profile = data.profile || {};
-    els.recipesList.innerHTML = [...new Set(state.beers.map((b) => b.recipe_name).filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b))
-      .map((r) => `<option value="${escapeHtml(r)}"></option>`)
-      .join("");
     els.todayMeta.textContent = `· Today: ${formatDate(state.today)} (${state.timezone})`;
     els.maxUploadLabel.textContent = String(state.maxUploadMb);
     renderAll();
@@ -432,7 +426,7 @@
           <button class="reminder-chip" type="button" data-focus-beer="${b.id}">
             <span class="badge badge-overdue">Bottles Short</span>
             <span>${escapeHtml(b.name)}</span>
-            <span class="muted-small">(${b.bottles_left} left, ${b.bottles_needed} needed)</span>
+            <span class="muted-small">(${b.bottles_left} in stock, ${b.bottles_reserved} reserved)</span>
           </button>`
       ),
       ...unpaid.map(
@@ -812,7 +806,7 @@
     if (f.entryStatus && !entries.some((e) => e.entry_status === f.entryStatus)) return false;
     if (f.award && !entries.some((e) => entryHasAward(e, f.award))) return false;
     if (f.search) {
-      const hay = [beer.name, beer.bjcp_style, beer.batch_notes, beer.batch_number, beer.recipe_name,
+      const hay = [beer.name, beer.bjcp_style, beer.batch_notes, beer.batch_number,
         ...entries.map((e) => e.competition_name)]
         .join(" ")
         .toLowerCase();
@@ -857,7 +851,19 @@
       `;
       return;
     }
+    const counted = state.beers.filter((b) => b.bottles_left !== null && b.bottles_left !== undefined);
+    const sum = (key) => counted.reduce((a, b) => a + (b[key] || 0), 0);
+    const notCounted = state.beers.filter((b) => b.status === "Packaged" && (b.bottles_left === null || b.bottles_left === undefined)).length;
+    const inventory = `
+      <div class="inventory-bar">
+        <div class="inv-tile"><span class="stat-label">Bottles in stock</span><strong>${sum("bottles_left")}</strong></div>
+        <div class="inv-tile"><span class="stat-label">Reserved for competitions</span><strong>${sum("bottles_reserved")}</strong></div>
+        <div class="inv-tile"><span class="stat-label">Free to enter</span><strong class="${sum("bottles_free") < 0 ? "text-danger" : ""}">${sum("bottles_free")}</strong></div>
+        <span class="muted-small inv-note">${counted.length} beer${counted.length === 1 ? "" : "s"} with a bottle count${notCounted ? ` · ${notCounted} packaged without one` : ""}. A beer's bottles are reserved once it's entered in a competition and leave stock when it ships.</span>
+        <button class="btn btn-danger btn-sm" type="button" data-action="delete-all-beers">Delete All Beers</button>
+      </div>`;
     els.mainContent.innerHTML = `
+      ${inventory}
       <div class="comp-card">
         <div class="entries-table-wrap">
           <table class="entries-table">
@@ -866,7 +872,7 @@
                 <th>Beer</th>
                 <th>BJCP Style</th>
                 <th>Competitions</th>
-                <th>Plan &amp; Bottles</th>
+                <th>Brew-by &amp; Bottles</th>
                 <th>Best Score</th>
                 <th></th>
               </tr>
@@ -883,10 +889,7 @@
                   const best = beer.best_score !== null && beer.best_score !== undefined
                     ? `${Number(beer.best_score).toFixed(1)} / 50`
                     : "—";
-                  const ids = [
-                    beer.batch_number ? `Batch #${escapeHtml(beer.batch_number)}` : "",
-                    beer.recipe_name && beer.recipe_name !== beer.name ? `Recipe: ${escapeHtml(beer.recipe_name)}` : "",
-                  ].filter(Boolean).join(" · ");
+                  const ids = beer.batch_number ? `Batch #${escapeHtml(beer.batch_number)}` : "";
                   const plan = [];
                   if (beer.brew_by && beer.status === "Planned") {
                     plan.push(beer.brew_late
@@ -894,11 +897,13 @@
                       : `<span class="muted-small">Brew by ${escapeHtml(formatDate(beer.brew_by))}</span>`);
                   }
                   if (beer.bottles_left !== null && beer.bottles_left !== undefined) {
-                    plan.push(`<span class="${beer.bottles_short ? "text-danger" : "muted-small"}">${beer.bottles_left} bottle${beer.bottles_left === 1 ? "" : "s"} left${beer.bottles_needed ? ` · ${beer.bottles_needed} needed` : ""}</span>`);
+                    plan.push(`<span class="inv-line"><span title="Packaged, less bottles already sent">${beer.bottles_left} in stock</span>
+                      · <span title="Needed by competitions it's entered in, not sent yet">${beer.bottles_reserved} reserved</span>
+                      · <strong class="${beer.bottles_short ? "text-danger" : ""}" title="In stock and not reserved">${beer.bottles_free} free</strong></span>`);
                   } else if (beer.status === "Packaged") {
-                    plan.push(`<span class="muted-small">Set the bottle count</span>`);
-                  } else if (beer.bottles_needed) {
-                    plan.push(`<span class="muted-small">${beer.bottles_needed} bottles needed</span>`);
+                    plan.push(`<span class="muted-small">Set the bottle count${beer.bottles_reserved ? ` · ${beer.bottles_reserved} reserved` : ""}</span>`);
+                  } else if (beer.bottles_reserved) {
+                    plan.push(`<span class="muted-small">${beer.bottles_reserved} bottles reserved</span>`);
                   }
                   return `
                     <tr id="beer-${beer.id}">
@@ -1177,7 +1182,7 @@
       return `
         <section class="results-panel">
           <h3>Batch comparison</h3>
-          <p class="muted-small">Give two or more beers the same Recipe (or the same name) to compare their batches here.</p>
+          <p class="muted-small">Give two or more beers the same name, with different batch numbers, to compare their batches here.</p>
         </section>`;
     }
     return `
@@ -1571,8 +1576,12 @@
       els.entryBeerStatus.value = shippedOrJudged ? "Packaged" : entry.entry_status || "Planned";
       els.entryScore.value = entry.score !== null && entry.score !== undefined ? String(entry.score) : "";
       const places = entryPlaces(entry);
-      els.entryCategoryPlace.value = places.cat;
-      els.entryBosPlace.value = places.bos;
+      // An unranked HM from older data stays choosable on that entry only.
+      for (const [sel, value] of [[els.entryCategoryPlace, places.cat], [els.entryBosPlace, places.bos]]) {
+        sel.querySelectorAll("option[data-legacy]").forEach((o) => o.remove());
+        if (value === "HM") sel.insertAdjacentHTML("beforeend", '<option value="HM" data-legacy="1">HM (unranked)</option>');
+        sel.value = value;
+      }
       state.editingJudges = (entry.judge_scores || []).map((j) => ({ ...j }));
       els.entryBatchNotes.value = entry.batch_notes || "";
       els.entryJudgeNotes.value = entry.judge_notes || "";
@@ -1584,8 +1593,10 @@
       els.entryBeer.value = "new";
       els.entryBeerStatus.value = "Planned";
       els.entryCompStatus.value = "";
-      els.entryCategoryPlace.value = "None";
-      els.entryBosPlace.value = "None";
+      for (const sel of [els.entryCategoryPlace, els.entryBosPlace]) {
+        sel.querySelectorAll("option[data-legacy]").forEach((o) => o.remove());
+        sel.value = "None";
+      }
       state.editingJudges = [];
       state.editingEntrySheets = [];
     }
@@ -1645,7 +1656,6 @@
       els.beerBatchNotes.value = beer.batch_notes || "";
       els.beerStatus.value = beer.status || "Planned";
       els.beerBatchNumber.value = beer.batch_number || "";
-      els.beerRecipe.value = beer.recipe_name || "";
       els.beerBottles.value = beer.bottles_packaged ?? "";
       els.beerReadyDays.value = beer.ready_days ?? "";
     } else {
@@ -1670,8 +1680,8 @@
       ? `Changes to the name, style, status and notes show in all ${entryCount} competition${entryCount === 1 ? "" : "s"} it's entered in. To take it out of one, delete that entry.`
       : "";
     els.beerDeleteBtn.classList.toggle("hidden", !beer);
-    els.beerDeleteBtn.disabled = Boolean(entryCount);
-    els.beerDeleteBtn.title = entryCount ? "Remove it from its competitions first" : "";
+    els.beerDeleteBtn.disabled = false;
+    els.beerDeleteBtn.title = entryCount ? `Also removes it from ${entryCount} competition${entryCount === 1 ? "" : "s"}` : "";
     openModal(els.beerModal);
   }
 
@@ -1701,9 +1711,9 @@
       bits.push(`Brew by ${formatDate(beer.brew_by)} for its earliest competition still to ship${beer.brew_late ? " (late)" : ""}.`);
     }
     if (beer && beer.bottles_left !== null && beer.bottles_left !== undefined) {
-      bits.push(`${beer.bottles_used} bottle${beer.bottles_used === 1 ? "" : "s"} sent, ${beer.bottles_left} left, ${beer.bottles_needed} needed for entries not yet shipped.`);
-    } else if (beer && beer.bottles_needed) {
-      bits.push(`Entries not yet shipped need ${beer.bottles_needed} bottles.`);
+      bits.push(`${beer.bottles_used} sent · ${beer.bottles_left} in stock · ${beer.bottles_reserved} reserved for competitions · ${beer.bottles_free} free.`);
+    } else if (beer && beer.bottles_reserved) {
+      bits.push(`${beer.bottles_reserved} bottles reserved for competitions it's entered in.`);
     }
     els.beerPlanHint.textContent = bits.join(" ");
   }
@@ -1850,7 +1860,6 @@
         batch_notes: els.beerBatchNotes.value,
         status: els.beerStatus.value,
         batch_number: els.beerBatchNumber.value,
-        recipe_name: els.beerRecipe.value,
         bottles_packaged: numOrNull(els.beerBottles.value),
         ready_days: numOrNull(els.beerReadyDays.value),
       };
@@ -1896,9 +1905,14 @@
 
     els.beerDeleteBtn.addEventListener("click", async () => {
       const id = els.beerId.value;
-      if (!id || !window.confirm("Delete this beer?")) return;
+      const beer = state.beers.find((b) => String(b.id) === id);
+      const n = beer ? (beer.entries || []).length : 0;
+      const msg = n
+        ? `Delete ${beer.name}? It is entered in ${n} competition${n === 1 ? "" : "s"}. Those entries, with their scores, places and score sheets, are deleted too.`
+        : "Delete this beer?";
+      if (!id || !window.confirm(msg)) return;
       try {
-        await apiRequest(`/api/beers/${id}`, { method: "DELETE" });
+        await apiRequest(`/api/beers/${id}?force=1`, { method: "DELETE" });
         closeModal(els.beerModal);
         await loadDashboard();
         showToast("Beer deleted.");
@@ -1941,7 +1955,7 @@
 
     // Category and BOS place choices
     for (const sel of [els.entryCategoryPlace, els.entryBosPlace]) {
-      sel.innerHTML = PLACES.map((pl) => `<option value="${pl}">${pl === "None" ? "None" : pl === "HM" ? "HM (unranked)" : pl}</option>`).join("");
+      sel.innerHTML = PLACES.filter((pl) => pl !== "HM").map((pl) => `<option value="${pl}">${pl}</option>`).join("");
     }
 
     // Judge score sheets in the entry form
@@ -2307,6 +2321,19 @@
           renderAll();
         } else if (action === "toggle-comp") {
           setCompCollapsed(compId, !isCompCollapsed(compId));
+        } else if (action === "delete-all-beers") {
+          const n = state.beers.length;
+          if (!n) return;
+          const entries = state.entries.length;
+          const ok = window.confirm(
+            `Delete all ${n} beer${n === 1 ? "" : "s"}?` +
+              (entries ? `\n\nThis also deletes all ${entries} competition entr${entries === 1 ? "y" : "ies"} with their scores, places and score sheets. ` : "\n\n") +
+              "Your competitions stay. This can't be undone."
+          );
+          if (!ok) return;
+          const res = await apiRequest("/api/beers", { method: "DELETE" });
+          await loadDashboard();
+          showToast(`Deleted ${res.deleted_beers} beer${res.deleted_beers === 1 ? "" : "s"}.`);
         } else if (action === "toggle-flag") {
           const comp = state.competitions.find((c) => c.id === compId);
           const flag = btn.getAttribute("data-flag");

@@ -109,7 +109,6 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("competitions", "bottles_per_entry", "INTEGER"),
     ("competitions", "shipping_cost", "REAL"),
     ("beers", "batch_number", "TEXT NOT NULL DEFAULT ''"),
-    ("beers", "recipe_name", "TEXT NOT NULL DEFAULT ''"),
     ("beers", "bottles_packaged", "INTEGER"),
     ("beers", "ready_days", "INTEGER"),
     ("entries", "category_place", "TEXT NOT NULL DEFAULT 'None'"),
@@ -538,22 +537,21 @@ def insert_beer(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
     if status not in BEER_STATUSES:
         status = "Planned"
     cur = conn.execute(
-        "INSERT INTO beers (name, bjcp_style, batch_notes, status, batch_number, recipe_name, "
+        "INSERT INTO beers (name, bjcp_style, batch_notes, status, batch_number, "
         "bottles_packaged, ready_days, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), status,
          *_beer_extra_values(data), now, now),
     )
     return int(cur.lastrowid)
 
 
-BEER_EXTRA_FIELDS = ("batch_number", "recipe_name", "bottles_packaged", "ready_days")
+BEER_EXTRA_FIELDS = ("batch_number", "bottles_packaged", "ready_days")
 
 
 def _beer_extra_values(data: dict[str, Any]) -> tuple[Any, ...]:
     return (
         (data.get("batch_number") or "").strip(),
-        (data.get("recipe_name") or "").strip(),
         data.get("bottles_packaged"),
         data.get("ready_days"),
     )
@@ -578,7 +576,7 @@ def update_beer(conn: sqlite3.Connection, beer_id: int, data: dict[str, Any]) ->
     )
     if cur.rowcount == 0:
         return False
-    # Batch number, recipe, bottle count and ready time change only when the caller sends
+    # Batch number, bottle count and ready time change only when the caller sends
     # them, so older clients that send just name, style and notes leave them alone.
     for field, value in zip(BEER_EXTRA_FIELDS, _beer_extra_values(data)):
         if field in data:
@@ -597,10 +595,30 @@ def count_beer_entries(conn: sqlite3.Connection, beer_id: int) -> int:
     return int(row["n"])
 
 
-def delete_beer(conn: sqlite3.Connection, beer_id: int) -> bool:
-    """Delete a beer that is in no competition. Callers check count_beer_entries first."""
+def delete_beer(conn: sqlite3.Connection, beer_id: int) -> tuple[bool, list[str]]:
+    """Delete a beer with its competition entries and their score sheets.
+
+    Returns whether it existed and the stored score sheet filenames to unlink.
+    """
+    rows = conn.execute(
+        "SELECT s.stored_filename FROM score_sheets s JOIN entries e ON e.id = s.entry_id "
+        "WHERE e.beer_id = ?",
+        (beer_id,),
+    ).fetchall()
+    conn.execute("DELETE FROM entries WHERE beer_id = ?", (beer_id,))
     cur = conn.execute("DELETE FROM beers WHERE id = ?", (beer_id,))
-    return cur.rowcount > 0
+    return cur.rowcount > 0, [r["stored_filename"] for r in rows]
+
+
+def delete_all_beers(conn: sqlite3.Connection) -> tuple[int, int, list[str]]:
+    """Delete every beer and every competition entry. Competitions stay.
+
+    Returns (beers deleted, entries deleted, stored score sheet filenames to unlink).
+    """
+    rows = conn.execute("SELECT stored_filename FROM score_sheets").fetchall()
+    entries = conn.execute("DELETE FROM entries").rowcount
+    beers = conn.execute("DELETE FROM beers").rowcount
+    return beers, entries, [r["stored_filename"] for r in rows]
 
 
 def entry_exists_for(conn: sqlite3.Connection, competition_id: int, beer_id: int,

@@ -92,8 +92,14 @@ class TestLogic(unittest.TestCase):
         plan = compute_beer_plan(packaged, shipped, comps, today)
         self.assertEqual(plan["bottles_used"], 3)
         self.assertEqual(plan["bottles_left"], 1)
-        self.assertEqual(plan["bottles_needed"], 2)
+        self.assertEqual(plan["bottles_reserved"], 2)
+        self.assertEqual(plan["bottles_free"], -1)
         self.assertTrue(plan["bottles_short"])
+        # A competition marked shipped counts its bottles as sent even if the entry isn't.
+        sent = {1: {**c1, "status": "Shipped"}, 2: c2}
+        sent_plan = compute_beer_plan({**packaged, "bottles_packaged": 10}, shipped, sent, today)
+        self.assertEqual(
+            (sent_plan["bottles_left"], sent_plan["bottles_reserved"], sent_plan["bottles_free"]), (5, 0, 5))
         self.assertEqual(plan["brew_by"], "2027-02-14")
         self.assertFalse(plan["ready_days_is_estimate"])
 
@@ -139,14 +145,14 @@ class TestLogic(unittest.TestCase):
 
     def test_batch_groups(self) -> None:
         beers = [
-            {"id": 1, "name": "House Pils", "recipe_name": "", "batch_number": "12"},
-            {"id": 2, "name": "Pils v2", "recipe_name": "house pils", "batch_number": "15"},
-            {"id": 3, "name": "Stout", "recipe_name": "", "batch_number": ""},
+            {"id": 1, "name": "House Pils", "batch_number": "12"},
+            {"id": 2, "name": "house  pils", "batch_number": "15"},
+            {"id": 3, "name": "Stout", "batch_number": ""},
         ]
         groups = compute_batch_groups(beers)
         self.assertEqual(len(groups), 1)
         self.assertEqual([b["beer_id"] for b in groups[0]["batches"]], [1, 2])
-        self.assertEqual(groups[0]["recipe"], "house pils")
+        self.assertEqual(groups[0]["recipe"], "House Pils")
 
 
 class TestMigration(unittest.TestCase):
@@ -292,7 +298,7 @@ class TestRoadmapApi(unittest.TestCase):
         self.assertEqual(self.client.patch("/api/competitions/999/flags", json={"paid": True}).status_code, 404)
 
     def test_beer_extras_and_batch_number_unique(self) -> None:
-        b1 = self.client.post("/api/beers", json={"name": "Pils", "batch_number": "12", "recipe_name": "House",
+        b1 = self.client.post("/api/beers", json={"name": "Pils", "batch_number": "12",
                                                   "bottles_packaged": 10, "ready_days": ""}).json()
         self.assertEqual(b1["batch_number"], "12")
         self.assertIsNone(b1["ready_days"])
@@ -333,6 +339,22 @@ class TestRoadmapApi(unittest.TestCase):
         self.assertEqual(put.status_code, 200, put.text)
         self.assertEqual((put.json()["category_place"], put.json()["bos_place"]), ("2nd", "None"))
         self.assertEqual(len(put.json()["judge_scores"]), 2)
+
+    def test_delete_beer_in_competition_and_delete_all(self) -> None:
+        comp = self._comp()
+        entry = self.client.post("/api/entries", json={"competition_id": comp["id"], "beer_name": "Pils"}).json()
+        beer_id = entry["beer_id"]
+        self.assertEqual(self.client.delete(f"/api/beers/{beer_id}").status_code, 409)
+        res = self.client.delete(f"/api/beers/{beer_id}?force=1")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["removed_entries"], 1)
+        self.assertEqual(self.client.get("/api/entries").json(), [])
+        for name in ("A", "B"):
+            self.client.post("/api/entries", json={"competition_id": comp["id"], "beer_name": name})
+        res = self.client.delete("/api/beers").json()
+        self.assertEqual((res["deleted_beers"], res["removed_entries"]), (2, 2))
+        self.assertEqual(self.client.get("/api/beers").json(), [])
+        self.assertEqual(len(self.client.get("/api/competitions").json()), 1)
 
     def test_profile_metrics_calendar_guide(self) -> None:
         self.assertEqual(self.client.get("/api/profile").json()["name"], "")

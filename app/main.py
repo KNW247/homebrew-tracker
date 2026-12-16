@@ -192,11 +192,10 @@ class BeerPayload(BaseModel):
     competition_ids: list[int] = Field(default_factory=list, max_length=200)
     # Left out on an update: unchanged.
     batch_number: str = Field(default="", max_length=50)
-    recipe_name: str = Field(default="", max_length=200)
     bottles_packaged: int | None = Field(default=None, ge=0, le=10000)
     ready_days: int | None = Field(default=None, ge=1, le=730)
 
-    @field_validator("name", "bjcp_style", "batch_notes", "batch_number", "recipe_name", mode="before")
+    @field_validator("name", "bjcp_style", "batch_notes", "batch_number", mode="before")
     @classmethod
     def _strip_text(cls, value: Any) -> str:
         return "" if value is None else str(value).strip()
@@ -594,19 +593,30 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(status_code=404, detail="Beer not found")
         return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
 
+    @application.delete("/api/beers")
+    def delete_all_beers() -> dict[str, Any]:
+        """Delete every beer and its entries, scores and score sheets. Competitions stay."""
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            beers, entries, stored_files = db.delete_all_beers(conn)
+        _unlink_stored_files(settings.upload_dir, stored_files)
+        return {"deleted_beers": beers, "removed_entries": entries, "removed_files": len(stored_files)}
+
     @application.delete("/api/beers/{beer_id}")
-    def delete_beer(beer_id: int) -> dict[str, Any]:
+    def delete_beer(beer_id: int, force: bool = Query(default=False)) -> dict[str, Any]:
+        """Delete a beer. A beer entered in competitions needs force=1, which deletes those
+        entries with their scores and score sheets too."""
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.fetch_beer(conn, beer_id):
                 raise HTTPException(status_code=404, detail="Beer not found")
             count = db.count_beer_entries(conn, beer_id)
-            if count:
+            if count and not force:
                 raise HTTPException(
                     status_code=409,
                     detail=f"This beer is entered in {count} competition(s). Remove those entries first.",
                 )
-            db.delete_beer(conn, beer_id)
-        return {"deleted": True}
+            _, stored_files = db.delete_beer(conn, beer_id)
+        _unlink_stored_files(settings.upload_dir, stored_files)
+        return {"deleted": True, "removed_entries": count, "removed_files": len(stored_files)}
 
     @application.post("/api/competitions/{comp_id}/entries", status_code=201)
     def add_beers_to_competition(comp_id: int, payload: AddBeersPayload) -> dict[str, Any]:

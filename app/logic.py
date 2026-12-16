@@ -151,16 +151,19 @@ def compute_beer_plan(
         if not comp:
             continue
         per_entry = int(comp.get("bottles_per_entry") or 0)
-        if entry.get("entry_status") in ("Shipped", "Judged"):
+        if entry.get("entry_status") in ("Shipped", "Judged") or comp.get("status") in ("Shipped", "Judged"):
             bottles_used += per_entry
             continue
-        if comp.get("status") in ("Shipped", "Judged") or comp.get("needs_followup"):
+        if comp.get("needs_followup"):
             continue
         bottles_needed += per_entry
         by = date.fromisoformat(comp["target_ship_date"]) - timedelta(days=ready_days)
         brew_by = by if brew_by is None or by < brew_by else brew_by
     packaged = beer.get("bottles_packaged")
+    # In stock: packaged less those sent. Reserved: needed by entries not yet sent.
+    # Free: in stock and not reserved, so available for another competition.
     bottles_left = None if packaged in (None, "") else int(packaged) - bottles_used
+    bottles_free = None if bottles_left is None else bottles_left - bottles_needed
     planned = (beer.get("status") or "Planned") == "Planned"
     return {
         "ready_days_effective": ready_days,
@@ -171,7 +174,9 @@ def compute_beer_plan(
         "bottles_used": bottles_used,
         "bottles_needed": bottles_needed,
         "bottles_left": bottles_left,
-        "bottles_short": bool(bottles_left is not None and bottles_left < bottles_needed),
+        "bottles_reserved": bottles_needed,
+        "bottles_free": bottles_free,
+        "bottles_short": bool(bottles_free is not None and bottles_free < 0),
     }
 
 
@@ -445,9 +450,8 @@ def compute_metrics(
 
 
 def recipe_key(beer: dict[str, Any]) -> str:
-    """Batches of the same recipe: the recipe name if given, else the beer name."""
-    name = (beer.get("recipe_name") or "").strip() or (beer.get("name") or "").strip()
-    return " ".join(name.split()).casefold()
+    """Batches of the same recipe share a beer name (case and extra spaces ignored)."""
+    return " ".join((beer.get("name") or "").split()).casefold()
 
 
 def compute_batch_groups(beers: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -462,7 +466,7 @@ def compute_batch_groups(beers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if len(batches) < 2:
             continue
         batches = sorted(batches, key=lambda b: (b.get("batch_number") or "", b.get("created_at") or "", b["id"]))
-        label = next((b["recipe_name"] for b in batches if (b.get("recipe_name") or "").strip()), batches[0]["name"])
+        label = batches[0]["name"]
         out.append({
             "recipe": label,
             "batches": [
