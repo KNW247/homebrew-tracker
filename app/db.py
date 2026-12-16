@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import sqlite3
@@ -73,9 +74,73 @@ CREATE TABLE IF NOT EXISTS score_sheets (
     uploaded_at TEXT NOT NULL
 );
 
+-- One judge's BJCP score sheet for an entry: aroma /12, appearance /3, flavor /20,
+-- mouthfeel /5, overall impression /10.
+CREATE TABLE IF NOT EXISTS judge_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    judge_name TEXT NOT NULL DEFAULT '',
+    aroma REAL,
+    appearance REAL,
+    flavor REAL,
+    mouthfeel REAL,
+    overall REAL,
+    created_at TEXT NOT NULL
+);
+
+-- Small key/value store for app-wide data such as the brewer profile (JSON).
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_entries_competition_id ON entries(competition_id);
 CREATE INDEX IF NOT EXISTS idx_score_sheets_entry_id ON score_sheets(entry_id);
+CREATE INDEX IF NOT EXISTS idx_judge_scores_entry_id ON judge_scores(entry_id);
 """
+
+# Columns added after the first release. Each is added with ALTER TABLE when missing, so an
+# existing database keeps all its rows; the defaults leave old rows as they were.
+ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("competitions", "entered", "INTEGER NOT NULL DEFAULT 0"),
+    ("competitions", "paid", "INTEGER NOT NULL DEFAULT 0"),
+    ("competitions", "entry_fee", "REAL"),
+    ("competitions", "bottles_per_entry", "INTEGER"),
+    ("competitions", "shipping_cost", "REAL"),
+    ("beers", "batch_number", "TEXT NOT NULL DEFAULT ''"),
+    ("beers", "recipe_name", "TEXT NOT NULL DEFAULT ''"),
+    ("beers", "bottles_packaged", "INTEGER"),
+    ("beers", "ready_days", "INTEGER"),
+    ("entries", "category_place", "TEXT NOT NULL DEFAULT 'None'"),
+    ("entries", "bos_place", "TEXT NOT NULL DEFAULT 'None'"),
+)
+
+# Category place and Best of Show place each take one of these.
+PLACES = ("None", "1st", "2nd", "3rd", "HM", "HM 1st", "HM 2nd", "HM 3rd")
+MEDAL_PLACES = ("1st", "2nd", "3rd")
+
+
+def award_summary(category_place: str, bos_place: str) -> str:
+    """The single award value kept in entries.award for older clients and exports."""
+    if bos_place and bos_place != "None":
+        return "BOS"
+    if category_place in MEDAL_PLACES:
+        return category_place
+    if category_place and category_place.startswith("HM"):
+        return "HM"
+    return "None"
+
+
+def places_from_award(award: str) -> tuple[str, str]:
+    """Split an old single award into (category_place, bos_place).
+
+    A Best of Show winner is taken to have won 1st in its category, as it almost always has.
+    """
+    if award == "BOS":
+        return "1st", "1st"
+    if award in MEDAL_PLACES or award == "HM":
+        return award, "None"
+    return "None", "None"
 
 
 def utc_now_iso() -> str:
@@ -157,6 +222,40 @@ def init_db(db_path: Path, vfs: str = "unix-dotfile") -> None:
             conn.execute("ALTER TABLE beers ADD COLUMN status TEXT NOT NULL DEFAULT 'Planned'")
             moved = migrate_status_to_beers(conn)
             logger.info("Moved brewing status onto %d beers", moved)
+        added = _add_missing_columns(conn)
+        if ("entries", "category_place") in added:
+            split = migrate_awards_to_places(conn)
+            logger.info("Split awards into category and Best of Show places on %d entries", split)
+        # Batch numbers are unique when given; blank ones may repeat.
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_beers_batch_number ON beers(batch_number) "
+            "WHERE batch_number <> ''"
+        )
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    added: set[tuple[str, str]] = set()
+    existing: dict[str, set[str]] = {}
+    for table, column, ddl in ADDED_COLUMNS:
+        if table not in existing:
+            existing[table] = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing[table]:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            existing[table].add(column)
+            added.add((table, column))
+    return added
+
+
+def migrate_awards_to_places(conn: sqlite3.Connection) -> int:
+    """Fill category_place and bos_place from each entry's old award. Returns entries changed."""
+    changed = 0
+    for row in conn.execute("SELECT id, award FROM entries WHERE award <> 'None'").fetchall():
+        cat, bos = places_from_award(row["award"])
+        conn.execute(
+            "UPDATE entries SET category_place = ?, bos_place = ? WHERE id = ?", (cat, bos, row["id"])
+        )
+        changed += 1
+    return changed
 
 
 BEER_STATUSES = ("Planned", "Brewing", "Conditioning", "Packaged")
@@ -266,8 +365,9 @@ def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
         INSERT INTO competitions (
             name, organizer, location, website_url,
             shipping_deadline, judging_date, prep_lead_days, ship_lead_days,
-            delivery_method, manual_status, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            delivery_method, manual_status, notes, entered, paid, entry_fee,
+            bottles_per_entry, shipping_cost, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data["name"],
@@ -281,11 +381,22 @@ def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
             data.get("delivery_method", "mail"),
             data["manual_status"],
             data["notes"],
+            *_comp_extra_values(data),
             now,
             now,
         ),
     )
     return int(cur.lastrowid)
+
+
+def _comp_extra_values(data: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        1 if data.get("entered") else 0,
+        1 if data.get("paid") else 0,
+        data.get("entry_fee"),
+        data.get("bottles_per_entry"),
+        data.get("shipping_cost"),
+    )
 
 
 def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, Any]) -> bool:
@@ -295,7 +406,8 @@ def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, A
         UPDATE competitions
         SET name = ?, organizer = ?, location = ?, website_url = ?,
             shipping_deadline = ?, judging_date = ?, prep_lead_days = ?, ship_lead_days = ?,
-            delivery_method = ?, manual_status = ?, notes = ?, updated_at = ?
+            delivery_method = ?, manual_status = ?, notes = ?, entered = ?, paid = ?,
+            entry_fee = ?, bottles_per_entry = ?, shipping_cost = ?, updated_at = ?
         WHERE id = ?
         """,
         (
@@ -310,6 +422,7 @@ def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, A
             data.get("delivery_method", "mail"),
             data["manual_status"],
             data["notes"],
+            *_comp_extra_values(data),
             now,
             comp_id,
         ),
@@ -321,6 +434,19 @@ def update_competition_status(conn: sqlite3.Connection, comp_id: int, manual_sta
     cur = conn.execute(
         "UPDATE competitions SET manual_status = ?, updated_at = ? WHERE id = ?",
         (manual_status, utc_now_iso(), comp_id),
+    )
+    return cur.rowcount > 0
+
+
+def update_competition_flags(conn: sqlite3.Connection, comp_id: int, flags: dict[str, bool]) -> bool:
+    """Set the Entered and/or Paid flags of a competition."""
+    sets = [f"{name} = ?" for name in ("entered", "paid") if name in flags]
+    if not sets:
+        return fetch_competition(conn, comp_id) is not None
+    values = [1 if flags[name] else 0 for name in ("entered", "paid") if name in flags]
+    cur = conn.execute(
+        f"UPDATE competitions SET {', '.join(sets)}, updated_at = ? WHERE id = ?",
+        (*values, utc_now_iso(), comp_id),
     )
     return cur.rowcount > 0
 
@@ -382,11 +508,35 @@ def insert_beer(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
     if status not in BEER_STATUSES:
         status = "Planned"
     cur = conn.execute(
-        "INSERT INTO beers (name, bjcp_style, batch_notes, status, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), status, now, now),
+        "INSERT INTO beers (name, bjcp_style, batch_notes, status, batch_number, recipe_name, "
+        "bottles_packaged, ready_days, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), status,
+         *_beer_extra_values(data), now, now),
     )
     return int(cur.lastrowid)
+
+
+BEER_EXTRA_FIELDS = ("batch_number", "recipe_name", "bottles_packaged", "ready_days")
+
+
+def _beer_extra_values(data: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        (data.get("batch_number") or "").strip(),
+        (data.get("recipe_name") or "").strip(),
+        data.get("bottles_packaged"),
+        data.get("ready_days"),
+    )
+
+
+def batch_number_taken(conn: sqlite3.Connection, batch_number: str, exclude_beer_id: int | None = None) -> bool:
+    if not batch_number.strip():
+        return False
+    row = conn.execute(
+        "SELECT id FROM beers WHERE batch_number = ? AND id IS NOT ?",
+        (batch_number.strip(), exclude_beer_id),
+    ).fetchone()
+    return row is not None
 
 
 def update_beer(conn: sqlite3.Connection, beer_id: int, data: dict[str, Any]) -> bool:
@@ -398,6 +548,11 @@ def update_beer(conn: sqlite3.Connection, beer_id: int, data: dict[str, Any]) ->
     )
     if cur.rowcount == 0:
         return False
+    # Batch number, recipe, bottle count and ready time change only when the caller sends
+    # them, so older clients that send just name, style and notes leave them alone.
+    for field, value in zip(BEER_EXTRA_FIELDS, _beer_extra_values(data)):
+        if field in data:
+            conn.execute(f"UPDATE beers SET {field} = ? WHERE id = ?", (value, beer_id))
     conn.execute(
         "UPDATE entries SET beer_name = ?, bjcp_style = ?, batch_notes = ? WHERE beer_id = ?",
         (data["name"], data.get("bjcp_style", ""), data.get("batch_notes", ""), beer_id),
@@ -469,8 +624,9 @@ def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
         """
         INSERT INTO entries (
             competition_id, beer_id, beer_name, bjcp_style, batch_notes,
-            entry_status, score, award, judge_notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            entry_status, score, award, category_place, bos_place, judge_notes,
+            created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data["competition_id"],
@@ -480,13 +636,69 @@ def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
             beer["batch_notes"],
             _entry_status_for(beer["status"], data.get("entry_status")),
             data.get("score"),
-            data.get("award", "None"),
+            *_entry_places(data),
             data.get("judge_notes", ""),
             now,
             now,
         ),
     )
-    return int(cur.lastrowid)
+    entry_id = int(cur.lastrowid)
+    if data.get("judge_scores") is not None:
+        replace_judge_scores(conn, entry_id, data["judge_scores"])
+    return entry_id
+
+
+def _entry_places(data: dict[str, Any]) -> tuple[str, str, str]:
+    """(award, category_place, bos_place) for an entry write.
+
+    New clients send category_place and bos_place; older ones send only award, which is
+    split into the two places.
+    """
+    cat = data.get("category_place")
+    bos = data.get("bos_place")
+    if cat is None and bos is None:
+        cat, bos = places_from_award(data.get("award") or "None")
+    cat = cat if cat in PLACES else "None"
+    bos = bos if bos in PLACES else "None"
+    return award_summary(cat, bos), cat, bos
+
+
+def replace_judge_scores(conn: sqlite3.Connection, entry_id: int, sheets: list[dict[str, Any]]) -> None:
+    """Replace every judge score sheet of an entry with the given ones."""
+    conn.execute("DELETE FROM judge_scores WHERE entry_id = ?", (entry_id,))
+    now = utc_now_iso()
+    for sheet in sheets:
+        conn.execute(
+            "INSERT INTO judge_scores (entry_id, judge_name, aroma, appearance, flavor, mouthfeel, "
+            "overall, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (entry_id, (sheet.get("judge_name") or "").strip(), sheet.get("aroma"),
+             sheet.get("appearance"), sheet.get("flavor"), sheet.get("mouthfeel"),
+             sheet.get("overall"), now),
+        )
+
+
+def fetch_all_judge_scores(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM judge_scores ORDER BY entry_id, id").fetchall()
+    return [dict(r) for r in rows]
+
+
+def fetch_profile(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute("SELECT value FROM app_settings WHERE key = 'profile'").fetchone()
+    if not row:
+        return {}
+    try:
+        value = json.loads(row["value"])
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def save_profile(conn: sqlite3.Connection, profile: dict[str, Any]) -> None:
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('profile', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (json.dumps(profile),),
+    )
 
 
 def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) -> bool:
@@ -506,7 +718,8 @@ def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) 
         """
         UPDATE entries
         SET competition_id = ?, beer_id = ?, beer_name = ?, bjcp_style = ?, batch_notes = ?,
-            entry_status = ?, score = ?, award = ?, judge_notes = ?, updated_at = ?
+            entry_status = ?, score = ?, award = ?, category_place = ?, bos_place = ?,
+            judge_notes = ?, updated_at = ?
         WHERE id = ?
         """,
         (
@@ -517,12 +730,14 @@ def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict[str, Any]) 
             beer["batch_notes"],
             _entry_status_for(beer["status"], data.get("entry_status")),
             data["score"],
-            data["award"],
+            *_entry_places(data),
             data["judge_notes"],
             utc_now_iso(),
             entry_id,
         ),
     )
+    if cur.rowcount and data.get("judge_scores") is not None:
+        replace_judge_scores(conn, entry_id, data["judge_scores"])
     return cur.rowcount > 0
 
 

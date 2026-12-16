@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,13 @@ COMPETITION_MANUAL_STATUSES = ("auto", "shipped", "judged")
 DELIVERY_METHODS = ("mail", "dropoff")
 ENTRY_STATUSES = ("Planned", "Brewing", "Conditioning", "Packaged", "Shipped", "Judged")
 AWARDS = ("None", "1st", "2nd", "3rd", "HM", "BOS")
+PLACES = ("None", "1st", "2nd", "3rd", "HM", "HM 1st", "HM 2nd", "HM 3rd")
+MEDAL_PLACES = ("1st", "2nd", "3rd")
+# Most points each section of a BJCP score sheet allows.
+SCORE_SECTIONS = {"aroma": 12, "appearance": 3, "flavor": 20, "mouthfeel": 5, "overall": 10}
+# A competition still not marked Shipped this many days after its deadline, with no judging
+# date, is treated as past judging.
+FOLLOWUP_DAYS_WITHOUT_JUDGING_DATE = 14
 COMPETITION_BADGES = ("Prep Soon", "Pack & Ship", "Shipped", "Judged", "Overdue", "Upcoming")
 
 ALLOWED_FILE_TYPES: dict[str, str] = {
@@ -63,6 +71,117 @@ def validate_and_detect_upload(filename: str | None, head_bytes: bytes) -> tuple
     return sanitized, canonical_ext, expected_mime
 
 
+def entry_places(entry: dict[str, Any]) -> tuple[str, str]:
+    """(category_place, bos_place) of an entry, from its places or, if missing, its award."""
+    cat = entry.get("category_place")
+    bos = entry.get("bos_place")
+    if cat is None and bos is None:
+        award = entry.get("award") or "None"
+        if award == "BOS":
+            return "1st", "1st"
+        if award in MEDAL_PLACES or award == "HM":
+            return award, "None"
+        return "None", "None"
+    return cat or "None", bos or "None"
+
+
+def has_placing(entry: dict[str, Any]) -> bool:
+    cat, bos = entry_places(entry)
+    return cat != "None" or bos != "None"
+
+
+def is_medal(entry: dict[str, Any]) -> bool:
+    """A medal is 1st, 2nd or 3rd in the category, or any Best of Show place but an HM."""
+    cat, bos = entry_places(entry)
+    return cat in MEDAL_PLACES or bos in MEDAL_PLACES
+
+
+# Typical days from brew day until a beer is ready to package and send, by BJCP 2021 style.
+# Estimates only: a beer's own ready_days overrides them.
+_STYLE_READY_DAYS: dict[str, int] = {
+    "9A": 70, "9B": 90, "9C": 70,
+    "10": 21, "11": 21, "12": 21, "12C": 28, "13": 28, "14": 28, "15": 28, "16": 28,
+    "17A": 42, "17B": 90, "17C": 60, "17D": 120,
+    "18": 21, "19": 21, "19B": 35, "20": 28, "20C": 90,
+    "21": 21, "21C": 14, "22A": 28, "22B": 42, "22C": 120, "22D": 120,
+    "23": 180, "23A": 28, "23G": 28,
+    "24": 28, "25": 35, "25C": 49, "26": 35, "26C": 56, "26D": 70, "27": 35,
+    "28": 180, "28D": 28, "29": 42, "30": 42, "31": 35, "32": 42, "33": 90, "34": 42,
+}
+LAGER_READY_DAYS = 42
+DEFAULT_READY_DAYS = 35
+_STYLE_CODE_RE = re.compile(r"^\s*(\d{1,2})\s*([A-Za-z])?\b")
+
+
+def style_ready_days(style: str | None) -> int:
+    """Estimated brew-to-ready days for a BJCP style such as '5D - German Pils'."""
+    match = _STYLE_CODE_RE.match(style or "")
+    if not match:
+        return DEFAULT_READY_DAYS
+    number = int(match.group(1))
+    letter = (match.group(2) or "").upper()
+    for key in (f"{number}{letter}", str(number)):
+        if key in _STYLE_READY_DAYS:
+            return _STYLE_READY_DAYS[key]
+    if 1 <= number <= 8:
+        return LAGER_READY_DAYS
+    return DEFAULT_READY_DAYS
+
+
+def compute_beer_plan(
+    beer: dict[str, Any],
+    beer_entries: list[dict[str, Any]],
+    comps: dict[int, dict[str, Any]],
+    today: date,
+) -> dict[str, Any]:
+    """Brew-by date and bottle counts for a beer.
+
+    beer_entries are the beer's entries; comps maps competition id to its computed fields.
+    The brew-by date is the earliest target ship date of a competition still to ship, less
+    the beer's ready time. A beer still Planned after that date is late. Bottles packaged,
+    less those sent with entries now Shipped or Judged, are the bottles left.
+    """
+    ready = beer.get("ready_days")
+    ready_days = int(ready) if ready not in (None, "") else style_ready_days(beer.get("bjcp_style"))
+    brew_by: date | None = None
+    bottles_used = 0
+    bottles_needed = 0
+    for entry in beer_entries:
+        comp = comps.get(int(entry["competition_id"]))
+        if not comp:
+            continue
+        per_entry = int(comp.get("bottles_per_entry") or 0)
+        if entry.get("entry_status") in ("Shipped", "Judged"):
+            bottles_used += per_entry
+            continue
+        if comp.get("status") in ("Shipped", "Judged") or comp.get("needs_followup"):
+            continue
+        bottles_needed += per_entry
+        by = date.fromisoformat(comp["target_ship_date"]) - timedelta(days=ready_days)
+        brew_by = by if brew_by is None or by < brew_by else brew_by
+    packaged = beer.get("bottles_packaged")
+    bottles_left = None if packaged in (None, "") else int(packaged) - bottles_used
+    planned = (beer.get("status") or "Planned") == "Planned"
+    return {
+        "ready_days_effective": ready_days,
+        "ready_days_is_estimate": ready in (None, ""),
+        "brew_by": brew_by.isoformat() if brew_by else None,
+        "days_to_brew_by": (brew_by - today).days if brew_by else None,
+        "brew_late": bool(brew_by and planned and today > brew_by),
+        "bottles_used": bottles_used,
+        "bottles_needed": bottles_needed,
+        "bottles_left": bottles_left,
+        "bottles_short": bool(bottles_left is not None and bottles_left < bottles_needed),
+    }
+
+
+def judge_sheet_total(sheet: dict[str, Any]) -> float | None:
+    values = [sheet.get(k) for k in SCORE_SECTIONS]
+    if all(v is None for v in values):
+        return None
+    return float(sum(float(v) for v in values if v is not None))
+
+
 def compute_competition_fields(
     comp: dict[str, Any],
     entries: list[dict[str, Any]],
@@ -88,6 +207,9 @@ def compute_competition_fields(
         e["entry_status"] in ("Shipped", "Judged") for e in entries
     )
 
+    if comp.get("entered") is not None:
+        comp = {**comp, "entered": bool(comp.get("entered")), "paid": bool(comp.get("paid"))}
+
     if manual_status == "judged" or all_judged:
         status = "Judged"
     elif manual_status == "shipped" or all_shipped_or_judged:
@@ -105,7 +227,15 @@ def compute_competition_fields(
         status = "Upcoming"
 
     scores = [float(e["score"]) for e in entries if e.get("score") is not None]
-    awards = [e for e in entries if e.get("award") and e["award"] != "None"]
+    awards = [e for e in entries if has_placing(e)]
+    # Past judging and never marked Shipped: ask whether it was entered at all, and stop
+    # nagging about it as overdue.
+    needs_followup = status == "Overdue" and (
+        (judging_date is not None and today > judging_date)
+        or (judging_date is None and days_remaining < -FOLLOWUP_DAYS_WITHOUT_JUDGING_DATE)
+    )
+    fee = comp.get("entry_fee")
+    per_entry = comp.get("bottles_per_entry")
 
     enriched = dict(comp)
     enriched.update(
@@ -121,6 +251,10 @@ def compute_competition_fields(
             "scored_count": len(scores),
             "avg_score": round(sum(scores) / len(scores), 2) if scores else None,
             "award_count": len(awards),
+            "medal_count": sum(1 for e in entries if is_medal(e)),
+            "needs_followup": needs_followup,
+            "fees_total": round(float(fee) * len(entries), 2) if fee is not None else None,
+            "bottles_total": int(per_entry) * len(entries) if per_entry is not None else None,
         }
     )
     return enriched
@@ -148,9 +282,13 @@ def compute_summary(
             entry_status_counts[st] += 1
         if entry.get("score") is not None:
             scores.append(float(entry["score"]))
-        award = entry.get("award")
-        if award in award_counts:
-            award_counts[award] += 1
+        cat, bos = entry_places(entry)
+        if bos != "None":
+            award_counts["BOS"] += 1
+        if cat in MEDAL_PLACES:
+            award_counts[cat] += 1
+        elif cat.startswith("HM"):
+            award_counts["HM"] += 1
         score_sheet_count += len(entry.get("score_sheets", []))
 
     return {
@@ -161,7 +299,187 @@ def compute_summary(
         "scored_entries": len(scores),
         "average_score": round(sum(scores) / len(scores), 2) if scores else None,
         "highest_score": max(scores) if scores else None,
-        "total_awards": sum(award_counts.values()),
+        "total_awards": sum(1 for e in entries if has_placing(e)),
+        "total_medals": sum(1 for e in entries if is_medal(e)),
         "award_counts": award_counts,
         "score_sheet_count": score_sheet_count,
     }
+
+
+def _avg(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 2) if values else None
+
+
+def _result_date(entry: dict[str, Any], comp: dict[str, Any]) -> str:
+    return comp.get("judging_date") or comp.get("shipping_deadline") or ""
+
+
+def _is_spent(comp: dict[str, Any], entries: list[dict[str, Any]]) -> bool:
+    """Whether the competition's fees count as spent: marked entered or paid, or shipped."""
+    return bool(comp.get("entered") or comp.get("paid")) or any(
+        e.get("entry_status") in ("Shipped", "Judged") for e in entries
+    )
+
+
+def compute_metrics(
+    competitions: list[dict[str, Any]],
+    entries: list[dict[str, Any]],
+    beers: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Results and metrics: medals by beer, style and competition, scores, costs, batches.
+
+    entries carry their judge_scores; competitions carry their computed fields.
+    """
+    comp_map = {int(c["id"]): c for c in competitions}
+    entries_by_comp: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for e in entries:
+        entries_by_comp[int(e["competition_id"])].append(e)
+
+    judged = [
+        e for e in entries
+        if e.get("entry_status") == "Judged" or e.get("score") is not None or has_placing(e)
+    ]
+    scored = [e for e in entries if e.get("score") is not None]
+    medals = [e for e in entries if is_medal(e)]
+
+    def group(key_fn) -> list[dict[str, Any]]:
+        groups: dict[str, dict[str, Any]] = {}
+        for e in judged:
+            key = key_fn(e)
+            if not key:
+                continue
+            g = groups.setdefault(key, {"name": key, "entries": 0, "medals": 0, "placings": 0,
+                                        "bos": 0, "scores": []})
+            g["entries"] += 1
+            g["medals"] += 1 if is_medal(e) else 0
+            g["placings"] += 1 if has_placing(e) else 0
+            g["bos"] += 1 if entry_places(e)[1] != "None" else 0
+            if e.get("score") is not None:
+                g["scores"].append(float(e["score"]))
+        out = []
+        for g in groups.values():
+            scores = g.pop("scores")
+            g["avg_score"] = _avg(scores)
+            g["best_score"] = max(scores) if scores else None
+            g["medal_rate"] = round(g["medals"] / g["entries"], 3) if g["entries"] else None
+            out.append(g)
+        out.sort(key=lambda g: (-g["medals"], -g["placings"], -(g["avg_score"] or 0), g["name"].casefold()))
+        return out
+
+    by_beer = group(lambda e: e.get("beer_name") or "")
+    by_style = group(lambda e: (e.get("bjcp_style") or "").strip() or "No style")
+    by_comp = group(lambda e: comp_map.get(int(e["competition_id"]), {}).get("name", ""))
+
+    trend = []
+    for e in scored:
+        comp = comp_map.get(int(e["competition_id"]), {})
+        trend.append({
+            "date": _result_date(e, comp),
+            "score": float(e["score"]),
+            "beer_name": e.get("beer_name", ""),
+            "competition_name": comp.get("name", ""),
+            "entry_id": e["id"],
+        })
+    trend.sort(key=lambda t: (t["date"], t["entry_id"]))
+
+    fees = 0.0
+    shipping = 0.0
+    for comp in competitions:
+        comp_entries = entries_by_comp.get(int(comp["id"]), [])
+        if not _is_spent(comp, comp_entries):
+            continue
+        if comp.get("entry_fee") is not None:
+            fees += float(comp["entry_fee"]) * len(comp_entries)
+        if comp.get("shipping_cost") is not None:
+            shipping += float(comp["shipping_cost"])
+    spent = fees + shipping
+
+    section_totals: dict[str, list[float]] = {k: [] for k in SCORE_SECTIONS}
+    for e in entries:
+        for sheet in e.get("judge_scores") or []:
+            for k in SCORE_SECTIONS:
+                if sheet.get(k) is not None:
+                    section_totals[k].append(float(sheet[k]))
+
+    results = []
+    for e in judged:
+        comp = comp_map.get(int(e["competition_id"]), {})
+        cat, bos = entry_places(e)
+        results.append({
+            "entry_id": e["id"],
+            "beer_id": e.get("beer_id"),
+            "beer_name": e.get("beer_name", ""),
+            "bjcp_style": e.get("bjcp_style", ""),
+            "competition_id": e["competition_id"],
+            "competition_name": comp.get("name", ""),
+            "date": _result_date(e, comp),
+            "score": e.get("score"),
+            "category_place": cat,
+            "bos_place": bos,
+        })
+    results.sort(key=lambda r: (r["date"], r["entry_id"]), reverse=True)
+
+    return {
+        "judged_entries": len(judged),
+        "scored_entries": len(scored),
+        "medals": len(medals),
+        "placings": sum(1 for e in entries if has_placing(e)),
+        "bos": sum(1 for e in entries if entry_places(e)[1] != "None"),
+        "medal_rate": round(len(medals) / len(judged), 3) if judged else None,
+        "average_score": _avg([float(e["score"]) for e in scored]),
+        "fees_total": round(fees, 2),
+        "shipping_total": round(shipping, 2),
+        "spent_total": round(spent, 2),
+        "cost_per_medal": round(spent / len(medals), 2) if medals and spent else None,
+        "by_beer": by_beer,
+        "by_style": by_style,
+        "by_competition": by_comp,
+        "score_trend": trend,
+        "section_averages": {
+            k: {"avg": _avg(v), "max": SCORE_SECTIONS[k], "count": len(v)}
+            for k, v in section_totals.items()
+        },
+        "results": results,
+        "batch_groups": compute_batch_groups(beers),
+    }
+
+
+def recipe_key(beer: dict[str, Any]) -> str:
+    """Batches of the same recipe: the recipe name if given, else the beer name."""
+    name = (beer.get("recipe_name") or "").strip() or (beer.get("name") or "").strip()
+    return " ".join(name.split()).casefold()
+
+
+def compute_batch_groups(beers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Recipes brewed as two or more beers (batches), each batch with its results."""
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for beer in beers:
+        key = recipe_key(beer)
+        if key:
+            groups[key].append(beer)
+    out = []
+    for batches in groups.values():
+        if len(batches) < 2:
+            continue
+        batches = sorted(batches, key=lambda b: (b.get("batch_number") or "", b.get("created_at") or "", b["id"]))
+        label = next((b["recipe_name"] for b in batches if (b.get("recipe_name") or "").strip()), batches[0]["name"])
+        out.append({
+            "recipe": label,
+            "batches": [
+                {
+                    "beer_id": b["id"],
+                    "name": b["name"],
+                    "batch_number": b.get("batch_number") or "",
+                    "bjcp_style": b.get("bjcp_style") or "",
+                    "status": b.get("status") or "Planned",
+                    "entry_count": b.get("entry_count", 0),
+                    "avg_score": b.get("avg_score"),
+                    "best_score": b.get("best_score"),
+                    "medal_count": b.get("medal_count", 0),
+                    "section_averages": b.get("section_averages", {}),
+                }
+                for b in batches
+            ],
+        })
+    out.sort(key=lambda g: g["recipe"].casefold())
+    return out

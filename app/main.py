@@ -23,14 +23,23 @@ from starlette.background import BackgroundTask
 
 from app import db
 from app.config import Settings, load_settings
+from app.calendar_feed import build_calendar
+from app.guide import render_guide
 from app.importer import import_competition_from_url
 from app.logic import (
     AWARDS,
     COMPETITION_MANUAL_STATUSES,
     DELIVERY_METHODS,
     ENTRY_STATUSES,
+    PLACES,
+    SCORE_SECTIONS,
+    compute_beer_plan,
     compute_competition_fields,
+    compute_metrics,
     compute_summary,
+    entry_places,
+    is_medal,
+    judge_sheet_total,
     validate_and_detect_upload,
 )
 
@@ -48,6 +57,12 @@ def _parse_strict_date(text: str) -> str:
     return date.fromisoformat(text).isoformat()
 
 
+def _blank_to_none(value: Any) -> Any:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    return value
+
+
 class CompetitionPayload(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     organizer: str = Field(default="", max_length=200)
@@ -60,6 +75,16 @@ class CompetitionPayload(BaseModel):
     delivery_method: str = Field(default="mail")
     manual_status: str = Field(default="auto")
     notes: str = Field(default="", max_length=4000)
+    entered: bool = False
+    paid: bool = False
+    entry_fee: float | None = Field(default=None, ge=0, le=10000)
+    bottles_per_entry: int | None = Field(default=None, ge=0, le=50)
+    shipping_cost: float | None = Field(default=None, ge=0, le=100000)
+
+    @field_validator("entry_fee", "bottles_per_entry", "shipping_cost", mode="before")
+    @classmethod
+    def _blank_number(cls, value: Any) -> Any:
+        return _blank_to_none(value)
 
     @field_validator("name", "organizer", "location", "website_url", "notes", mode="before")
     @classmethod
@@ -96,6 +121,51 @@ class CompetitionPayload(BaseModel):
         return val
 
 
+class CompetitionFlagsPayload(BaseModel):
+    entered: bool | None = None
+    paid: bool | None = None
+
+
+class ProfilePayload(BaseModel):
+    """The brewer's own details, kept handy for competition registration forms."""
+
+    name: str = Field(default="", max_length=200)
+    email: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=50)
+    address: str = Field(default="", max_length=1000)
+    clubs: str = Field(default="", max_length=1000)
+    circuits: str = Field(default="", max_length=1000)
+    aha_number: str = Field(default="", max_length=50)
+    bjcp_id: str = Field(default="", max_length=50)
+    mhp_number: str = Field(default="", max_length=50)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> str:
+        return "" if value is None else str(value).strip()
+
+
+class JudgeScorePayload(BaseModel):
+    """One judge's BJCP score sheet. Every section is optional."""
+
+    judge_name: str = Field(default="", max_length=100)
+    aroma: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["aroma"])
+    appearance: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["appearance"])
+    flavor: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["flavor"])
+    mouthfeel: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["mouthfeel"])
+    overall: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["overall"])
+
+    @field_validator("judge_name", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> str:
+        return "" if value is None else str(value).strip()
+
+    @field_validator("aroma", "appearance", "flavor", "mouthfeel", "overall", mode="before")
+    @classmethod
+    def _blank_number(cls, value: Any) -> Any:
+        return _blank_to_none(value)
+
+
 class CompetitionImportPayload(BaseModel):
     url: str = Field(..., min_length=1, max_length=500)
 
@@ -120,11 +190,30 @@ class BeerPayload(BaseModel):
     status: str | None = Field(default=None)
     # Only read when a beer is created: enter it in these competitions straight away.
     competition_ids: list[int] = Field(default_factory=list, max_length=200)
+    # Left out on an update: unchanged.
+    batch_number: str = Field(default="", max_length=50)
+    recipe_name: str = Field(default="", max_length=200)
+    bottles_packaged: int | None = Field(default=None, ge=0, le=10000)
+    ready_days: int | None = Field(default=None, ge=1, le=730)
 
-    @field_validator("name", "bjcp_style", "batch_notes", mode="before")
+    @field_validator("name", "bjcp_style", "batch_notes", "batch_number", "recipe_name", mode="before")
     @classmethod
     def _strip_text(cls, value: Any) -> str:
         return "" if value is None else str(value).strip()
+
+    @field_validator("bottles_packaged", "ready_days", mode="before")
+    @classmethod
+    def _blank_number(cls, value: Any) -> Any:
+        return _blank_to_none(value)
+
+    def to_db(self) -> dict[str, Any]:
+        """Fields for the database. Optional beer fields not sent are left out, so an
+        update from a client that doesn't know them keeps their values."""
+        data = self.model_dump()
+        for name in db.BEER_EXTRA_FIELDS:
+            if name not in self.model_fields_set:
+                data.pop(name)
+        return data
 
 
     @field_validator("status")
@@ -158,8 +247,21 @@ class EntryPayload(BaseModel):
     # The beer's brewing status (Planned .. Packaged), shared by all its competitions.
     beer_status: str | None = Field(default=None)
     score: float | None = Field(default=None, ge=0.0, le=50.0)
+    # Older clients send one award. Newer ones send the category place and the Best of Show
+    # place, and award is then worked out from them.
     award: str = Field(default="None")
+    category_place: str | None = Field(default=None)
+    bos_place: str | None = Field(default=None)
     judge_notes: str = Field(default="", max_length=4000)
+    # Left out: the entry's judge score sheets stay as they are. A list replaces them all.
+    judge_scores: list[JudgeScorePayload] | None = Field(default=None, max_length=10)
+
+    @field_validator("category_place", "bos_place")
+    @classmethod
+    def _validate_place(cls, value: str | None) -> str | None:
+        if value is not None and value not in PLACES:
+            raise ValueError(f"place must be one of {PLACES}")
+        return value
 
     @field_validator("beer_name", "bjcp_style", "batch_notes", "judge_notes", mode="before")
     @classmethod
@@ -216,6 +318,12 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
         raw_entries = db.fetch_all_entries(conn)
         raw_sheets = db.fetch_all_score_sheets(conn)
         raw_beers = db.fetch_all_beers(conn)
+        raw_judge_scores = db.fetch_all_judge_scores(conn)
+        profile = db.fetch_profile(conn)
+
+    judge_by_entry: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for sheet in raw_judge_scores:
+        judge_by_entry[int(sheet["entry_id"])].append({**sheet, "total": judge_sheet_total(sheet)})
 
     sheets_by_entry: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for sheet in raw_sheets:
@@ -230,9 +338,13 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
     entries_by_comp: dict[int, list[dict[str, Any]]] = defaultdict(list)
     enriched_entries: list[dict[str, Any]] = []
     for entry in raw_entries:
+        judges = judge_by_entry.get(int(entry["id"]), [])
+        totals = [j["total"] for j in judges if j["total"] is not None]
         item = {
             **entry,
             "score_sheets": sheets_by_entry.get(int(entry["id"]), []),
+            "judge_scores": judges,
+            "judge_avg": round(sum(totals) / len(totals), 1) if totals else None,
         }
         enriched_entries.append(item)
         entries_by_comp[int(entry["competition_id"])].append(item)
@@ -261,7 +373,10 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
                 "entry_status": entry["entry_status"],
                 "score": entry["score"],
                 "award": entry["award"],
+                "category_place": entry.get("category_place", "None"),
+                "bos_place": entry.get("bos_place", "None"),
                 "score_sheet_count": len(entry["score_sheets"]),
+                "judge_scores": entry["judge_scores"],
             }
         )
     beers = []
@@ -270,16 +385,29 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
             entries_by_beer.get(int(beer["id"]), []), key=lambda e: e["shipping_deadline"]
         )
         scores = [float(e["score"]) for e in beer_entries if e["score"] is not None]
+        sections: dict[str, Any] = {}
+        for key in SCORE_SECTIONS:
+            vals = [float(j[key]) for e in beer_entries for j in e["judge_scores"] if j[key] is not None]
+            sections[key] = round(sum(vals) / len(vals), 1) if vals else None
+        plan = compute_beer_plan(beer, beer_entries, comp_map, today)
         beers.append(
             {
                 **beer,
+                **plan,
                 "entries": beer_entries,
                 "entry_count": len(beer_entries),
                 "avg_score": round(sum(scores) / len(scores), 2) if scores else None,
                 "best_score": max(scores) if scores else None,
-                "award_count": sum(1 for e in beer_entries if e["award"] != "None"),
+                "award_count": sum(1 for e in beer_entries if entry_places(e) != ("None", "None")),
+                "medal_count": sum(1 for e in beer_entries if is_medal(e)),
+                "section_averages": sections,
             }
         )
+    plans = {int(b["id"]): b for b in beers}
+    for entry in enriched_entries:
+        plan = plans.get(int(entry["beer_id"])) if entry.get("beer_id") is not None else None
+        entry["beer_brew_by"] = plan["brew_by"] if plan else None
+        entry["beer_brew_late"] = bool(plan and plan["brew_late"])
 
     summary = compute_summary(enriched_comps, enriched_entries)
     summary["total_beers"] = len(beers)
@@ -291,6 +419,8 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
         "entries": enriched_entries,
         "beers": beers,
         "summary": summary,
+        "metrics": compute_metrics(enriched_comps, enriched_entries, beers),
+        "profile": {**ProfilePayload().model_dump(), **profile},
     }
 
 
@@ -305,6 +435,17 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(title="Homebrew Competition Tracker", version="1.0.0", lifespan=lifespan)
     application.state.settings = settings
+
+    def _find(items: list[dict[str, Any]], item_id: int, what: str) -> dict[str, Any]:
+        for item in items:
+            if int(item["id"]) == item_id:
+                return item
+        raise HTTPException(status_code=404, detail=f"{what} not found")
+
+    def _check_batch_number(conn: Any, data: dict[str, Any], beer_id: int | None) -> None:
+        number = data.get("batch_number") or ""
+        if db.batch_number_taken(conn, number, beer_id):
+            raise HTTPException(status_code=409, detail=f"Batch number {number} is already used by another beer")
 
     @application.middleware("http")
     async def no_cache_api(request: Request, call_next):
@@ -376,6 +517,43 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 return comp
         raise HTTPException(status_code=404, detail="Competition not found")
 
+    @application.patch("/api/competitions/{comp_id}/flags")
+    def patch_competition_flags(comp_id: int, payload: CompetitionFlagsPayload) -> dict[str, Any]:
+        """Set Entered and/or Paid. A flag left out stays as it is."""
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            flags = payload.model_dump(exclude_none=True)
+            if not db.update_competition_flags(conn, comp_id, flags):
+                raise HTTPException(status_code=404, detail="Competition not found")
+        return _find(_load_full_state(settings)["competitions"], comp_id, "Competition")
+
+    @application.get("/api/profile")
+    def get_profile() -> dict[str, Any]:
+        return _load_full_state(settings)["profile"]
+
+    @application.put("/api/profile")
+    def put_profile(payload: ProfilePayload) -> dict[str, Any]:
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            db.save_profile(conn, payload.model_dump())
+        return payload.model_dump()
+
+    @application.get("/api/metrics")
+    def get_metrics() -> dict[str, Any]:
+        return _load_full_state(settings)["metrics"]
+
+    @application.get("/api/calendar.ics")
+    def calendar_feed() -> Response:
+        """Deadlines as an iCalendar feed that calendar apps can subscribe to."""
+        state = _load_full_state(settings)
+        return Response(
+            content=build_calendar(state["competitions"], state["beers"]),
+            media_type="text/calendar; charset=utf-8",
+            headers={"Content-Disposition": 'inline; filename="homebrew-tracker.ics"'},
+        )
+
+    @application.get("/guide", response_class=HTMLResponse)
+    def user_guide() -> HTMLResponse:
+        return HTMLResponse(render_guide())
+
     @application.delete("/api/competitions/{comp_id}")
     def delete_competition(comp_id: int) -> dict[str, Any]:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
@@ -389,12 +567,6 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def list_entries() -> list[dict[str, Any]]:
         return _load_full_state(settings)["entries"]
 
-    def _find(items: list[dict[str, Any]], item_id: int, what: str) -> dict[str, Any]:
-        for item in items:
-            if int(item["id"]) == item_id:
-                return item
-        raise HTTPException(status_code=404, detail=f"{what} not found")
-
     @application.get("/api/beers")
     def list_beers() -> list[dict[str, Any]]:
         return _load_full_state(settings)["beers"]
@@ -406,7 +578,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             for comp_id in comp_ids:
                 if not db.fetch_competition(conn, comp_id):
                     raise HTTPException(status_code=404, detail="Competition not found")
-            beer_id = db.insert_beer(conn, payload.model_dump())
+            data = payload.to_db()
+            _check_batch_number(conn, data, None)
+            beer_id = db.insert_beer(conn, data)
             for comp_id in comp_ids:
                 db.insert_entry(conn, {"competition_id": comp_id, "beer_id": beer_id})
         return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
@@ -414,7 +588,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @application.put("/api/beers/{beer_id}")
     def update_beer(beer_id: int, payload: BeerPayload) -> dict[str, Any]:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
-            if not db.update_beer(conn, beer_id, payload.model_dump()):
+            data = payload.to_db()
+            _check_batch_number(conn, data, beer_id)
+            if not db.update_beer(conn, beer_id, data):
                 raise HTTPException(status_code=404, detail="Beer not found")
         return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
 
@@ -647,6 +823,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def export_csv() -> Response:
         state = _load_full_state(settings)
         comp_map = {int(c["id"]): c for c in state["competitions"]}
+        beer_map = {b["id"]: b for b in state["beers"]}
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(
@@ -663,6 +840,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 "entry_status",
                 "score",
                 "award",
+                "category_place",
+                "bos_place",
+                "judge_scores",
+                "batch_number",
+                "entry_fee",
+                "bottles_per_entry",
                 "batch_notes",
                 "judge_notes",
                 "score_sheets",
@@ -671,6 +854,11 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         for entry in state["entries"]:
             comp = comp_map.get(int(entry["competition_id"]), {})
             sheet_names = "; ".join(s["original_filename"] for s in entry.get("score_sheets", []))
+            beer = beer_map.get(entry.get("beer_id"), {})
+            judges = "; ".join(
+                f"{j['judge_name'] or 'Judge'}: {j['total']:g}"
+                for j in entry.get("judge_scores", []) if j["total"] is not None
+            )
             writer.writerow(
                 [
                     entry["id"],
@@ -685,6 +873,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                     entry["entry_status"],
                     "" if entry["score"] is None else entry["score"],
                     entry["award"],
+                    entry.get("category_place", "None"),
+                    entry.get("bos_place", "None"),
+                    judges,
+                    beer.get("batch_number", ""),
+                    "" if comp.get("entry_fee") is None else comp.get("entry_fee"),
+                    "" if comp.get("bottles_per_entry") is None else comp.get("bottles_per_entry"),
                     entry["batch_notes"],
                     entry["judge_notes"],
                     sheet_names,

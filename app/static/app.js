@@ -9,6 +9,8 @@
     entries: [],
     beers: [],
     summary: null,
+    metrics: null,
+    profile: {},
     view: "competitions",
     calendarMonth: "", // "YYYY-MM"; blank means the month of state.today
     focusCompId: null,
@@ -20,6 +22,8 @@
       sortBy: "deadline_asc",
     },
     editingEntrySheets: [],
+    editingJudges: [],
+    focusBeerId: null,
     quickUploadEntryId: null,
     previewSheetId: null,
     importedDeadlines: null,
@@ -41,6 +45,28 @@
     tabEntries: document.getElementById("tabEntries"),
     tabBeers: document.getElementById("tabBeers"),
     tabCalendar: document.getElementById("tabCalendar"),
+    tabResults: document.getElementById("tabResults"),
+    compEntered: document.getElementById("compEntered"),
+    compPaid: document.getElementById("compPaid"),
+    compEntryFee: document.getElementById("compEntryFee"),
+    compBottles: document.getElementById("compBottles"),
+    compShippingCost: document.getElementById("compShippingCost"),
+    entryCategoryPlace: document.getElementById("entryCategoryPlace"),
+    entryBosPlace: document.getElementById("entryBosPlace"),
+    judgeRows: document.getElementById("judgeRows"),
+    btnAddJudge: document.getElementById("btnAddJudge"),
+    btnUseJudgeAvg: document.getElementById("btnUseJudgeAvg"),
+    judgeAvgLabel: document.getElementById("judgeAvgLabel"),
+    beerBatchNumber: document.getElementById("beerBatchNumber"),
+    beerRecipe: document.getElementById("beerRecipe"),
+    beerBottles: document.getElementById("beerBottles"),
+    beerReadyDays: document.getElementById("beerReadyDays"),
+    beerPlanHint: document.getElementById("beerPlanHint"),
+    recipesList: document.getElementById("recipesList"),
+    profileModal: document.getElementById("profileModal"),
+    profileForm: document.getElementById("profileForm"),
+    icsUrl: document.getElementById("icsUrl"),
+    btnCopyIcs: document.getElementById("btnCopyIcs"),
     filterSearch: document.getElementById("filterSearch"),
     filterCompStatus: document.getElementById("filterCompStatus"),
     filterEntryStatus: document.getElementById("filterEntryStatus"),
@@ -80,7 +106,6 @@
     entryBeerStatus: document.getElementById("entryBeerStatus"),
     entryCompStatus: document.getElementById("entryCompStatus"),
     entryScore: document.getElementById("entryScore"),
-    entryAward: document.getElementById("entryAward"),
     entryBatchNotes: document.getElementById("entryBatchNotes"),
     entryJudgeNotes: document.getElementById("entryJudgeNotes"),
     entrySheetFiles: document.getElementById("entrySheetFiles"),
@@ -190,6 +215,59 @@
     return `${d} days left to ship`;
   }
 
+  const PLACES = ["None", "1st", "2nd", "3rd", "HM", "HM 1st", "HM 2nd", "HM 3rd"];
+  const MEDALS = ["1st", "2nd", "3rd"];
+  const SECTIONS = [
+    { key: "aroma", label: "Aroma", max: 12 },
+    { key: "appearance", label: "Appearance", max: 3 },
+    { key: "flavor", label: "Flavor", max: 20 },
+    { key: "mouthfeel", label: "Mouthfeel", max: 5 },
+    { key: "overall", label: "Overall", max: 10 },
+  ];
+
+  // Category and Best of Show places of an entry (older data may only have award).
+  function entryPlaces(e) {
+    if (e.category_place !== undefined || e.bos_place !== undefined) {
+      return { cat: e.category_place || "None", bos: e.bos_place || "None" };
+    }
+    if (e.award === "BOS") return { cat: "1st", bos: "1st" };
+    return { cat: e.award || "None", bos: "None" };
+  }
+
+  function placeLabel(place) {
+    return place === "HM" ? "HM" : place;
+  }
+
+  function placeBadges(e) {
+    const { cat, bos } = entryPlaces(e);
+    const out = [];
+    if (bos !== "None") out.push(`<span class="badge badge-award-BOS" title="Best of Show">BOS ${escapeHtml(placeLabel(bos))}</span>`);
+    if (cat !== "None") {
+      const cls = cat.startsWith("HM") ? "HM" : cat;
+      out.push(`<span class="badge badge-award-${escapeHtml(cls)}" title="Category place">${escapeHtml(placeLabel(cat))}</span>`);
+    }
+    return out.join(" ");
+  }
+
+  function entryHasAward(e, filter) {
+    const { cat, bos } = entryPlaces(e);
+    if (filter === "__ANY__") return cat !== "None" || bos !== "None";
+    if (filter === "__MEDAL__") return MEDALS.includes(cat) || MEDALS.includes(bos);
+    if (filter === "BOS") return bos !== "None";
+    if (filter === "HM") return cat.startsWith("HM");
+    if (filter === "None") return cat === "None" && bos === "None";
+    return cat === filter;
+  }
+
+  function formatMoney(n) {
+    if (n === null || n === undefined || n === "") return "—";
+    return `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
+  }
+
+  function numOrNull(value) {
+    return value === "" || value === null || value === undefined ? null : Number(value);
+  }
+
   // Run a form's save handler once at a time: a double click or a second Enter
   // while the first request is in flight would otherwise save a duplicate.
   async function runFormOnce(form, handler) {
@@ -202,6 +280,15 @@
     } finally {
       delete form.dataset.busy;
       if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  async function copyText(text, message) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(message);
+    } catch {
+      window.prompt("Copy this:", text);
     }
   }
 
@@ -256,6 +343,12 @@
     state.entries = data.entries || [];
     state.beers = data.beers || [];
     state.summary = data.summary || {};
+    state.metrics = data.metrics || null;
+    state.profile = data.profile || {};
+    els.recipesList.innerHTML = [...new Set(state.beers.map((b) => b.recipe_name).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b))
+      .map((r) => `<option value="${escapeHtml(r)}"></option>`)
+      .join("");
     els.todayMeta.textContent = `· Today: ${formatDate(state.today)} (${state.timezone})`;
     els.maxUploadLabel.textContent = String(state.maxUploadMb);
     renderAll();
@@ -286,7 +379,7 @@
       ? `${s.scored_entries} scored · Best: ${Number(s.highest_score).toFixed(1)}`
       : "No scored entries yet";
 
-    els.statAwardsTotal.textContent = String(s.total_awards || 0);
+    els.statAwardsTotal.textContent = String(s.total_medals || 0);
     const aw = s.award_counts || {};
     const awParts = [];
     for (const key of ["BOS", "1st", "2nd", "3rd", "HM"]) {
@@ -295,30 +388,84 @@
     els.statAwardsDetail.textContent = awParts.length ? awParts.join(" · ") : "No awards recorded";
   }
 
+  // Days within which a brew-by date shows as a reminder.
+  const BREW_SOON_DAYS = 14;
+
   function renderReminders() {
-    const urgent = state.competitions.filter((c) =>
-      ["Overdue", "Pack & Ship", "Prep Soon"].includes(c.status)
+    const urgent = state.competitions.filter(
+      (c) => ["Overdue", "Pack & Ship", "Prep Soon"].includes(c.status) && !c.needs_followup
     );
-    if (!urgent.length) {
+    const followups = state.competitions.filter((c) => c.needs_followup);
+    const unpaid = state.competitions.filter(
+      (c) => c.entered && !c.paid && !["Shipped", "Judged"].includes(c.status) && !c.needs_followup
+    );
+    const brew = state.beers.filter(
+      (b) => b.status === "Planned" && b.brew_by && b.days_to_brew_by !== null && b.days_to_brew_by <= BREW_SOON_DAYS
+    );
+    const short = state.beers.filter((b) => b.bottles_short);
+    if (!urgent.length && !followups.length && !unpaid.length && !brew.length && !short.length) {
       els.reminderBanner.classList.add("hidden");
       els.reminderBanner.innerHTML = "";
       return;
     }
-    els.reminderBanner.classList.remove("hidden");
-    els.reminderBanner.innerHTML = `
-      <div><strong>Action Reminders</strong></div>
-      <div class="reminder-items">
-        ${urgent
-          .map(
-            (c) => `
+    const chips = [
+      ...urgent.map(
+        (c) => `
           <button class="reminder-chip" type="button" data-filter-status="${escapeHtml(c.status)}">
             <span class="badge ${statusBadgeClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span>
             <span>${escapeHtml(c.name)}</span>
             <span class="muted-small">(${escapeHtml(formatCountdown(c))})</span>
           </button>`
-          )
-          .join("")}
-      </div>
+      ),
+      ...brew.map((b) => {
+        const d = b.days_to_brew_by;
+        const when = d < 0 ? `${Math.abs(d)}d late` : d === 0 ? "today" : `in ${d}d`;
+        return `
+          <button class="reminder-chip" type="button" data-focus-beer="${b.id}">
+            <span class="badge ${d < 0 ? "badge-overdue" : "badge-pack-ship"}">${d < 0 ? "Brew Late" : "Brew By"}</span>
+            <span>${escapeHtml(b.name)}</span>
+            <span class="muted-small">(${escapeHtml(formatDate(b.brew_by))}, ${when})</span>
+          </button>`;
+      }),
+      ...short.map(
+        (b) => `
+          <button class="reminder-chip" type="button" data-focus-beer="${b.id}">
+            <span class="badge badge-overdue">Bottles Short</span>
+            <span>${escapeHtml(b.name)}</span>
+            <span class="muted-small">(${b.bottles_left} left, ${b.bottles_needed} needed)</span>
+          </button>`
+      ),
+      ...unpaid.map(
+        (c) => `
+          <button class="reminder-chip" type="button" data-focus-comp="${c.id}">
+            <span class="badge badge-pack-ship">Not Paid</span>
+            <span>${escapeHtml(c.name)}</span>
+            ${c.fees_total !== null ? `<span class="muted-small">(${escapeHtml(formatMoney(c.fees_total))})</span>` : ""}
+          </button>`
+      ),
+    ];
+    const followupHtml = followups.length
+      ? `<div class="followup-list">
+          <div><strong>Past judging, never marked shipped.</strong> <span class="muted-small">Did you send these? If you didn't enter one, delete it.</span></div>
+          ${followups
+            .map(
+              (c) => `
+            <div class="followup-row">
+              <span>${escapeHtml(c.name)} <span class="muted-small">· judged ${escapeHtml(formatDate(c.judging_date || c.shipping_deadline))}</span></span>
+              <span class="row-actions">
+                <button class="btn btn-ghost btn-sm" type="button" data-followup="shipped" data-comp-id="${c.id}">Mark Shipped</button>
+                <button class="btn btn-secondary btn-sm" type="button" data-followup="judged" data-comp-id="${c.id}">Mark Judged</button>
+                <button class="btn btn-danger btn-sm" type="button" data-followup="delete" data-comp-id="${c.id}">Delete</button>
+              </span>
+            </div>`
+            )
+            .join("")}
+        </div>`
+      : "";
+    els.reminderBanner.classList.remove("hidden");
+    els.reminderBanner.innerHTML = `
+      ${chips.length ? `<div><strong>Action Reminders</strong></div><div class="reminder-items">${chips.join("")}</div>` : ""}
+      ${followupHtml}
     `;
   }
 
@@ -328,8 +475,7 @@
 
     if (f.compStatus && (!comp || comp.status !== f.compStatus)) return false;
     if (f.entryStatus && entry.entry_status !== f.entryStatus) return false;
-    if (f.award === "__ANY__" && (!entry.award || entry.award === "None")) return false;
-    if (f.award && f.award !== "__ANY__" && entry.award !== f.award) return false;
+    if (f.award && !entryHasAward(entry, f.award)) return false;
 
     if (f.search) {
       const q = f.search.toLowerCase();
@@ -413,12 +559,16 @@
   }
 
   function renderEntryRow(entry, includeCompetition = false) {
-    const awardBadge =
-      entry.award && entry.award !== "None"
-        ? `<span class="badge badge-award-${escapeHtml(entry.award)}">${escapeHtml(entry.award)}</span>`
-        : `<span class="muted-small">—</span>`;
-    const scoreText =
+    const awardBadge = placeBadges(entry) || `<span class="muted-small">—</span>`;
+    let scoreText =
       entry.score !== null && entry.score !== undefined ? `${Number(entry.score).toFixed(1)} / 50` : "—";
+    const judges = (entry.judge_scores || []).filter((j) => j.total !== null);
+    if (judges.length) {
+      scoreText += `<div class="muted-small" title="${escapeHtml(judges.map((j) => `${j.judge_name || "Judge"}: ${j.total}`).join(", "))}">${judges.length} judge sheet${judges.length === 1 ? "" : "s"} · avg ${Number(entry.judge_avg).toFixed(1)}</div>`;
+    }
+    const lateFlag = entry.beer_brew_late && !["Shipped", "Judged"].includes(entry.entry_status)
+      ? ` <span class="badge badge-overdue" title="Brew-by date ${escapeHtml(formatDate(entry.beer_brew_by))} has passed">Brew Late</span>`
+      : "";
     const notesPreview = entry.judge_notes
       ? `<div class="muted-small">${escapeHtml(entry.judge_notes.slice(0, 90))}${entry.judge_notes.length > 90 ? "…" : ""}</div>`
       : "";
@@ -441,7 +591,7 @@
           ${batchPreview}
         </td>
         <td>${escapeHtml(entry.bjcp_style) || '<span class="muted-small">—</span>'}</td>
-        <td><span class="badge badge-upcoming">${escapeHtml(entry.entry_status)}</span></td>
+        <td><span class="badge badge-upcoming">${escapeHtml(entry.entry_status)}</span>${lateFlag}</td>
         <td class="score-cell">${scoreText}${notesPreview}</td>
         <td>${awardBadge}</td>
         <td>${renderScoreSheetChips(entry)}</td>
@@ -538,6 +688,20 @@
               <button class="btn btn-secondary btn-sm" type="button" data-action="add-beers-for-comp" data-comp-id="${comp.id}">+ Add Beers</button>
             </div>`;
 
+        const flagBtn = (flag, label) => `
+          <button class="flag-toggle${comp[flag] ? " is-on" : ""}" type="button" data-action="toggle-flag" data-flag="${flag}"
+            data-comp-id="${comp.id}" aria-pressed="${comp[flag] ? "true" : "false"}"
+            title="${comp[flag] ? `Marked ${label}. Click to clear.` : `Click to mark ${label}.`}">${comp[flag] ? "✓" : "○"} ${label}</button>`;
+        const costBits = [];
+        if (comp.entry_fee !== null && comp.entry_fee !== undefined) {
+          costBits.push(`Fee ${formatMoney(comp.entry_fee)}/entry${comp.entry_count ? ` · ${formatMoney(comp.fees_total)} total` : ""}`);
+        }
+        if (comp.bottles_per_entry !== null && comp.bottles_per_entry !== undefined) {
+          costBits.push(`${comp.bottles_per_entry} bottle${comp.bottles_per_entry === 1 ? "" : "s"}/entry${comp.entry_count ? ` · ${comp.bottles_total} total` : ""}`);
+        }
+        if (comp.shipping_cost !== null && comp.shipping_cost !== undefined) {
+          costBits.push(`Shipping ${formatMoney(comp.shipping_cost)}`);
+        }
         const deliveryLabel = formatDeliveryMethod(comp.delivery_method);
         const collapsed = isCompCollapsed(comp.id);
         const isDropoff = comp.delivery_method === "dropoff";
@@ -552,6 +716,9 @@
                   <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(statusLabel(comp.status))}</span>
                   <span class="badge badge-upcoming">${escapeHtml(deliveryLabel)}</span>
                   <span class="muted-small">${escapeHtml(formatCountdown(comp))}</span>
+                </div>
+                <div class="comp-flags">${flagBtn("entered", "Entered")}${flagBtn("paid", "Paid")}
+                  ${costBits.length ? `<span class="muted-small">${escapeHtml(costBits.join(" · "))}</span>` : ""}
                 </div>
                 ${metaItems ? `<div class="comp-meta">${metaItems}</div>` : ""}
               </div>
@@ -585,6 +752,14 @@
                 <span>${escapeHtml(formatDate(comp.judging_date))}</span>
               </div>
             </div>
+            ${
+              comp.needs_followup
+                ? `<div class="comp-followup">Judging has passed and this was never marked shipped. Did you send it?
+                    <button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="shipped">Mark Shipped</button>
+                    <button class="btn btn-secondary btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="judged">Mark Judged</button>
+                    <span class="muted-small">Not entered? Delete it.</span></div>`
+                : ""
+            }
             ${comp.notes ? `<div class="comp-notes">${escapeHtml(comp.notes)}</div>` : ""}
             <div class="comp-entries">${entriesHtml}</div>
           </article>
@@ -635,10 +810,10 @@
     const entries = beer.entries || [];
     if (f.compStatus && !entries.some((e) => e.competition_status === f.compStatus)) return false;
     if (f.entryStatus && !entries.some((e) => e.entry_status === f.entryStatus)) return false;
-    if (f.award === "__ANY__" && !entries.some((e) => e.award && e.award !== "None")) return false;
-    if (f.award && f.award !== "__ANY__" && !entries.some((e) => e.award === f.award)) return false;
+    if (f.award && !entries.some((e) => entryHasAward(e, f.award))) return false;
     if (f.search) {
-      const hay = [beer.name, beer.bjcp_style, beer.batch_notes, ...entries.map((e) => e.competition_name)]
+      const hay = [beer.name, beer.bjcp_style, beer.batch_notes, beer.batch_number, beer.recipe_name,
+        ...entries.map((e) => e.competition_name)]
         .join(" ")
         .toLowerCase();
       if (!hay.includes(f.search.toLowerCase())) return false;
@@ -660,7 +835,9 @@
   function renderBeerCompChip(e) {
     const bits = [escapeHtml(e.entry_status)];
     if (e.score !== null && e.score !== undefined) bits.push(`${Number(e.score).toFixed(1)}`);
-    if (e.award && e.award !== "None") bits.push(escapeHtml(e.award));
+    const { cat, bos } = entryPlaces(e);
+    if (cat !== "None") bits.push(escapeHtml(cat));
+    if (bos !== "None") bits.push(`BOS ${escapeHtml(bos)}`);
     return `
       <button class="beer-comp-chip" type="button" data-action="edit-entry" data-entry-id="${e.entry_id}" title="Edit this entry">
         <strong>${escapeHtml(e.competition_name)}</strong>
@@ -689,6 +866,7 @@
                 <th>Beer</th>
                 <th>BJCP Style</th>
                 <th>Competitions</th>
+                <th>Plan &amp; Bottles</th>
                 <th>Best Score</th>
                 <th></th>
               </tr>
@@ -705,11 +883,29 @@
                   const best = beer.best_score !== null && beer.best_score !== undefined
                     ? `${Number(beer.best_score).toFixed(1)} / 50`
                     : "—";
+                  const ids = [
+                    beer.batch_number ? `Batch #${escapeHtml(beer.batch_number)}` : "",
+                    beer.recipe_name && beer.recipe_name !== beer.name ? `Recipe: ${escapeHtml(beer.recipe_name)}` : "",
+                  ].filter(Boolean).join(" · ");
+                  const plan = [];
+                  if (beer.brew_by && beer.status === "Planned") {
+                    plan.push(beer.brew_late
+                      ? `<span class="badge badge-overdue">Brew Late</span> <span class="muted-small">by ${escapeHtml(formatDate(beer.brew_by))}</span>`
+                      : `<span class="muted-small">Brew by ${escapeHtml(formatDate(beer.brew_by))}</span>`);
+                  }
+                  if (beer.bottles_left !== null && beer.bottles_left !== undefined) {
+                    plan.push(`<span class="${beer.bottles_short ? "text-danger" : "muted-small"}">${beer.bottles_left} bottle${beer.bottles_left === 1 ? "" : "s"} left${beer.bottles_needed ? ` · ${beer.bottles_needed} needed` : ""}</span>`);
+                  } else if (beer.status === "Packaged") {
+                    plan.push(`<span class="muted-small">Set the bottle count</span>`);
+                  } else if (beer.bottles_needed) {
+                    plan.push(`<span class="muted-small">${beer.bottles_needed} bottles needed</span>`);
+                  }
                   return `
-                    <tr>
-                      <td><div class="beer-name">${escapeHtml(beer.name)} <span class="badge badge-upcoming">${escapeHtml(beer.status || "Planned")}</span></div>${batch}</td>
+                    <tr id="beer-${beer.id}">
+                      <td><div class="beer-name">${escapeHtml(beer.name)} <span class="badge badge-upcoming">${escapeHtml(beer.status || "Planned")}</span></div>${ids ? `<div class="muted-small">${ids}</div>` : ""}${batch}</td>
                       <td>${escapeHtml(beer.bjcp_style) || '<span class="muted-small">—</span>'}</td>
                       <td>${comps}</td>
+                      <td>${plan.length ? plan.map((x) => `<div>${x}</div>`).join("") : '<span class="muted-small">—</span>'}</td>
                       <td class="score-cell">${best}</td>
                       <td>
                         <div class="row-actions">
@@ -738,6 +934,7 @@
     { key: "ship", label: "Target ship / drop-off" },
     { key: "deadline", label: "Shipping / drop-off deadline" },
     { key: "judging", label: "Judging" },
+    { key: "brew", label: "Brew by" },
   ];
 
   function isoFromUtc(ms) {
@@ -785,6 +982,13 @@
         byDate.get(ev.date).push({ ...ev, comp });
       }
     }
+    for (const beer of state.beers) {
+      if (!beer.brew_by || beer.status !== "Planned") continue;
+      if (state.filters.search && !beerMatchesFilters(beer)) continue;
+      if (!byDate.has(beer.brew_by)) byDate.set(beer.brew_by, []);
+      byDate.get(beer.brew_by).push({ type: "brew", date: beer.brew_by, label: "Brew by", beer,
+        comp: { id: null, name: beer.name } });
+    }
     for (const list of byDate.values()) {
       list.sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || a.comp.name.localeCompare(b.comp.name));
     }
@@ -811,7 +1015,7 @@
       const items = events
         .map(
           (ev) => `
-            <button type="button" class="cal-event cal-${ev.type}" data-action="open-comp" data-comp-id="${ev.comp.id}"
+            <button type="button" class="cal-event cal-${ev.type}" ${ev.beer ? `data-action="open-beer" data-beer-id="${ev.beer.id}"` : `data-action="open-comp" data-comp-id="${ev.comp.id}"`}
               title="${escapeHtml(`${ev.label}: ${ev.comp.name} (${formatDate(ev.date)})`)}">
               <span class="cal-event-kind">${escapeHtml(ev.label)}</span>
               <span class="cal-event-name">${escapeHtml(ev.comp.name)}</span>
@@ -854,6 +1058,223 @@
     `;
   }
 
+  // ---- Results view --------------------------------------------------------
+
+  function fmtScore(v) {
+    return v === null || v === undefined ? "—" : Number(v).toFixed(1);
+  }
+
+  function fmtPct(v) {
+    return v === null || v === undefined ? "—" : `${Math.round(v * 100)}%`;
+  }
+
+  // Score over time: one series, so no legend. Each point has a hover title.
+  function renderTrendChart(points) {
+    if (points.length < 2) {
+      return `<p class="muted-small">Score at least two entries to see a trend.</p>`;
+    }
+    const W = 720;
+    const H = 220;
+    const pad = { l: 36, r: 12, t: 12, b: 28 };
+    const scores = points.map((p) => p.score);
+    const lo = Math.max(0, Math.floor((Math.min(...scores) - 2) / 5) * 5);
+    const hi = Math.min(50, Math.ceil((Math.max(...scores) + 2) / 5) * 5);
+    const x = (i) => pad.l + (i * (W - pad.l - pad.r)) / (points.length - 1);
+    const y = (v) => pad.t + ((hi - v) * (H - pad.t - pad.b)) / Math.max(1, hi - lo);
+    const grid = [];
+    for (let v = lo; v <= hi; v += 5) {
+      grid.push(`<line class="chart-grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" />
+        <text class="chart-axis" x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
+    }
+    const path = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.score).toFixed(1)}`).join(" ");
+    const first = points[0].date;
+    const last = points[points.length - 1].date;
+    const dots = points
+      .map(
+        (p, i) => `<g class="chart-point">
+          <circle class="chart-hit" cx="${x(i)}" cy="${y(p.score)}" r="12" />
+          <circle class="chart-dot" cx="${x(i)}" cy="${y(p.score)}" r="4.5" />
+          <title>${escapeHtml(`${formatDate(p.date)} · ${p.beer_name} · ${p.competition_name}: ${p.score}`)}</title>
+        </g>`
+      )
+      .join("");
+    return `
+      <svg class="trend-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Scores over time, ${points.length} scored entries">
+        ${grid.join("")}
+        <path class="chart-line" d="${path}" />
+        ${dots}
+        <text class="chart-axis" x="${pad.l}" y="${H - 8}">${escapeHtml(formatDate(first))}</text>
+        <text class="chart-axis" x="${W - pad.r}" y="${H - 8}" text-anchor="end">${escapeHtml(formatDate(last))}</text>
+      </svg>`;
+  }
+
+  function renderLeaderTable(title, rows, nameLabel) {
+    if (!rows.length) return "";
+    return `
+      <section class="results-panel">
+        <h3>${escapeHtml(title)}</h3>
+        <div class="entries-table-wrap">
+          <table class="entries-table compact">
+            <thead><tr><th>${escapeHtml(nameLabel)}</th><th>Judged</th><th>Medals</th><th>All placings</th><th>BOS</th><th>Medal rate</th><th>Avg</th></tr></thead>
+            <tbody>
+              ${rows
+                .slice(0, 10)
+                .map(
+                  (r) => `<tr><td>${escapeHtml(r.name)}</td><td>${r.entries}</td><td><strong>${r.medals}</strong></td>
+                    <td>${r.placings}</td><td>${r.bos}</td><td>${fmtPct(r.medal_rate)}</td><td>${fmtScore(r.avg_score)}</td></tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
+  function renderStyleAverages(rows) {
+    const scored = rows.filter((r) => r.avg_score !== null).sort((a, b) => b.avg_score - a.avg_score);
+    if (!scored.length) return "";
+    return `
+      <section class="results-panel">
+        <h3>Average score by style</h3>
+        <div class="bar-list">
+          ${scored
+            .map(
+              (r) => `
+            <div class="bar-row" title="${escapeHtml(`${r.name}: ${fmtScore(r.avg_score)} average over ${r.entries} judged`)}">
+              <span class="bar-label">${escapeHtml(r.name)}</span>
+              <span class="bar-track"><span class="bar-fill" style="width:${(r.avg_score / 50) * 100}%"></span></span>
+              <span class="bar-value">${fmtScore(r.avg_score)}</span>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </section>`;
+  }
+
+  function renderSectionAverages(sections) {
+    const any = SECTIONS.some((sec) => sections[sec.key] && sections[sec.key].avg !== null);
+    if (!any) return "";
+    return `
+      <section class="results-panel">
+        <h3>Score sheet sections <span class="muted-small">(all judge sheets, % of the most points)</span></h3>
+        <div class="bar-list">
+          ${SECTIONS.map((sec) => {
+            const d = sections[sec.key] || {};
+            const pct = d.avg === null || d.avg === undefined ? 0 : (d.avg / sec.max) * 100;
+            return `
+              <div class="bar-row" title="${escapeHtml(`${sec.label}: ${fmtScore(d.avg)} of ${sec.max} across ${d.count || 0} sheets`)}">
+                <span class="bar-label">${sec.label}</span>
+                <span class="bar-track"><span class="bar-fill" style="width:${pct}%"></span></span>
+                <span class="bar-value">${fmtScore(d.avg)} / ${sec.max}</span>
+              </div>`;
+          }).join("")}
+        </div>
+      </section>`;
+  }
+
+  function renderBatchGroups(groups) {
+    if (!groups.length) {
+      return `
+        <section class="results-panel">
+          <h3>Batch comparison</h3>
+          <p class="muted-small">Give two or more beers the same Recipe (or the same name) to compare their batches here.</p>
+        </section>`;
+    }
+    return `
+      <section class="results-panel">
+        <h3>Batch comparison</h3>
+        ${groups
+          .map(
+            (g) => `
+          <h4>${escapeHtml(g.recipe)}</h4>
+          <div class="entries-table-wrap">
+            <table class="entries-table compact">
+              <thead><tr><th>Batch</th><th>Beer</th><th>Status</th><th>Entries</th><th>Avg</th><th>Best</th><th>Medals</th>
+                ${SECTIONS.map((sec) => `<th title="${sec.label} average, out of ${sec.max}">${sec.label.slice(0, 5)}.</th>`).join("")}</tr></thead>
+              <tbody>
+                ${g.batches
+                  .map(
+                    (b) => `<tr>
+                      <td>${b.batch_number ? `#${escapeHtml(b.batch_number)}` : '<span class="muted-small">—</span>'}</td>
+                      <td><button class="link-btn" type="button" data-action="open-beer" data-beer-id="${b.beer_id}">${escapeHtml(b.name)}</button></td>
+                      <td>${escapeHtml(b.status)}</td><td>${b.entry_count}</td><td>${fmtScore(b.avg_score)}</td>
+                      <td>${fmtScore(b.best_score)}</td><td>${b.medal_count}</td>
+                      ${SECTIONS.map((sec) => `<td>${fmtScore((b.section_averages || {})[sec.key])}</td>`).join("")}
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>`
+          )
+          .join("")}
+      </section>`;
+  }
+
+  function renderResultsView() {
+    const m = state.metrics;
+    if (!m) {
+      els.mainContent.innerHTML = `<div class="empty-state"><h3>No results yet</h3></div>`;
+      return;
+    }
+    const q = (state.filters.search || "").toLowerCase();
+    const results = m.results.filter(
+      (r) =>
+        (!q || [r.beer_name, r.bjcp_style, r.competition_name].join(" ").toLowerCase().includes(q)) &&
+        (!state.filters.award || entryHasAward(r, state.filters.award))
+    );
+    const tiles = [
+      ["Medals", m.medals, `${m.placings} placings incl. HM · ${m.bos} BOS`],
+      ["Medal rate", fmtPct(m.medal_rate), `${m.judged_entries} judged entries`],
+      ["Average score", fmtScore(m.average_score), `${m.scored_entries} scored`],
+      ["Spent", formatMoney(m.spent_total), `${formatMoney(m.fees_total)} fees · ${formatMoney(m.shipping_total)} shipping`],
+      ["Cost per medal", m.cost_per_medal === null ? "—" : formatMoney(m.cost_per_medal), "fees + shipping ÷ medals"],
+    ];
+    els.mainContent.innerHTML = `
+      <div class="results-wrap">
+        <section class="summary-grid results-tiles">
+          ${tiles
+            .map(
+              ([label, value, sub]) => `<article class="stat-card"><div class="stat-label">${escapeHtml(label)}</div>
+                <div class="stat-value">${escapeHtml(String(value))}</div><div class="stat-sub">${escapeHtml(sub)}</div></article>`
+            )
+            .join("")}
+        </section>
+        <p class="muted-small">Medals are 1st–3rd in a category or Best of Show. Costs count competitions marked Entered or Paid, or with beers shipped.</p>
+        <section class="results-panel">
+          <h3>Score trend</h3>
+          ${renderTrendChart(m.score_trend)}
+        </section>
+        <div class="results-columns">
+          ${renderLeaderTable("Most medals by beer", m.by_beer, "Beer")}
+          ${renderLeaderTable("Most medals by style", m.by_style, "Style")}
+          ${renderLeaderTable("Most medals by competition", m.by_competition, "Competition")}
+          ${renderStyleAverages(m.by_style)}
+          ${renderSectionAverages(m.section_averages)}
+        </div>
+        ${renderBatchGroups(m.batch_groups)}
+        <section class="results-panel">
+          <h3>All results <span class="muted-small">(${results.length})</span></h3>
+          ${
+            results.length
+              ? `<div class="entries-table-wrap"><table class="entries-table compact">
+                  <thead><tr><th>Date</th><th>Beer</th><th>Style</th><th>Competition</th><th>Score</th><th>Placing</th><th></th></tr></thead>
+                  <tbody>
+                    ${results
+                      .map(
+                        (r) => `<tr><td>${escapeHtml(formatDate(r.date))}</td><td>${escapeHtml(r.beer_name)}</td>
+                          <td>${escapeHtml(r.bjcp_style) || "—"}</td><td>${escapeHtml(r.competition_name)}</td>
+                          <td>${fmtScore(r.score)}</td><td>${placeBadges(r) || '<span class="muted-small">—</span>'}</td>
+                          <td><button class="btn btn-ghost btn-sm" type="button" data-action="edit-entry" data-entry-id="${r.entry_id}">Edit</button></td></tr>`
+                      )
+                      .join("")}
+                  </tbody></table></div>`
+              : `<p class="muted-small">No judged entries match. Mark a competition Judged and enter scores and places to see results here.</p>`
+          }
+        </section>
+      </div>`;
+  }
+
   function setView(view) {
     state.view = view;
     for (const [name, tab] of [
@@ -861,6 +1282,7 @@
       ["calendar", els.tabCalendar],
       ["beers", els.tabBeers],
       ["entries", els.tabEntries],
+      ["results", els.tabResults],
     ]) {
       tab.classList.toggle("active", name === view);
       tab.setAttribute("aria-selected", String(name === view));
@@ -914,6 +1336,18 @@
     card.classList.add("comp-card-focus");
   }
 
+  function focusPendingBeer() {
+    const id = state.focusBeerId;
+    state.focusBeerId = null;
+    if (id === null || id === undefined) return;
+    const row = document.getElementById(`beer-${id}`);
+    if (!row) return;
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.classList.remove("row-focus");
+    void row.offsetWidth;
+    row.classList.add("row-focus");
+  }
+
   function renderAll() {
     renderSummary();
     renderReminders();
@@ -931,6 +1365,9 @@
       renderCalendarView(compMap);
     } else if (state.view === "beers") {
       renderBeersView();
+      focusPendingBeer();
+    } else if (state.view === "results") {
+      renderResultsView();
     } else {
       renderEntriesView(compMap);
     }
@@ -977,6 +1414,11 @@
       els.compDeliveryMethod.value = comp.delivery_method || "mail";
       els.compManualStatus.value = comp.manual_status || "auto";
       els.compNotes.value = comp.notes || "";
+      els.compEntered.checked = Boolean(comp.entered);
+      els.compPaid.checked = Boolean(comp.paid);
+      els.compEntryFee.value = comp.entry_fee ?? "";
+      els.compBottles.value = comp.bottles_per_entry ?? "";
+      els.compShippingCost.value = comp.shipping_cost ?? "";
     } else {
       els.compModalTitle.textContent = "Add Competition";
       els.compId.value = "";
@@ -1015,6 +1457,8 @@
         [els.compJudgingDate, data.judging_date],
         [els.compDeliveryMethod, data.delivery_method],
         [els.compNotes, data.notes],
+        [els.compEntryFee, data.entry_fee ?? ""],
+        [els.compBottles, data.bottles_per_entry ?? ""],
       ];
       for (const [el, value] of fields) {
         if (value) el.value = value;
@@ -1126,7 +1570,10 @@
       els.entryCompStatus.value = shippedOrJudged ? entry.entry_status : "";
       els.entryBeerStatus.value = shippedOrJudged ? "Packaged" : entry.entry_status || "Planned";
       els.entryScore.value = entry.score !== null && entry.score !== undefined ? String(entry.score) : "";
-      els.entryAward.value = entry.award || "None";
+      const places = entryPlaces(entry);
+      els.entryCategoryPlace.value = places.cat;
+      els.entryBosPlace.value = places.bos;
+      state.editingJudges = (entry.judge_scores || []).map((j) => ({ ...j }));
       els.entryBatchNotes.value = entry.batch_notes || "";
       els.entryJudgeNotes.value = entry.judge_notes || "";
       state.editingEntrySheets = [...(entry.score_sheets || [])];
@@ -1137,12 +1584,54 @@
       els.entryBeer.value = "new";
       els.entryBeerStatus.value = "Planned";
       els.entryCompStatus.value = "";
-      els.entryAward.value = "None";
+      els.entryCategoryPlace.value = "None";
+      els.entryBosPlace.value = "None";
+      state.editingJudges = [];
       state.editingEntrySheets = [];
     }
     fillEntryBeerFields();
     renderModalExistingSheets();
+    renderJudgeRows();
     openModal(els.entryModal);
+  }
+
+  function judgeTotal(j) {
+    const vals = SECTIONS.map((sec) => j[sec.key]).filter((v) => v !== null && v !== undefined && v !== "");
+    return vals.length ? vals.reduce((a, v) => a + Number(v), 0) : null;
+  }
+
+  function renderJudgeRows() {
+    const rows = state.editingJudges || [];
+    els.judgeRows.innerHTML = rows.length
+      ? rows
+          .map(
+            (j, i) => `
+        <tr data-judge-index="${i}">
+          <td><input class="input input-sm" data-judge-field="judge_name" maxlength="100" value="${escapeHtml(j.judge_name || "")}" placeholder="Judge ${i + 1}" /></td>
+          ${SECTIONS.map(
+            (sec) => `<td><input class="input input-sm" type="number" min="0" max="${sec.max}" step="0.5" data-judge-field="${sec.key}"
+              value="${j[sec.key] ?? ""}" aria-label="${sec.label} out of ${sec.max}" /></td>`
+          ).join("")}
+          <td class="judge-total">${judgeTotal(j) ?? "—"}</td>
+          <td><button class="btn btn-ghost btn-sm" type="button" data-judge-remove="${i}" title="Remove this sheet">×</button></td>
+        </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="8" class="muted-small">No judge sheets yet. Add one per judge to track aroma, appearance, flavor, mouthfeel and overall.</td></tr>`;
+    updateJudgeAvg();
+  }
+
+  function updateJudgeAvg() {
+    const totals = (state.editingJudges || []).map(judgeTotal).filter((t) => t !== null);
+    if (!totals.length) {
+      els.judgeAvgLabel.textContent = "";
+      els.btnUseJudgeAvg.classList.add("hidden");
+      return;
+    }
+    const avg = Math.round((totals.reduce((a, t) => a + t, 0) / totals.length) * 2) / 2;
+    els.judgeAvgLabel.textContent = `Judges' average: ${avg.toFixed(1)}`;
+    els.btnUseJudgeAvg.dataset.avg = String(avg);
+    els.btnUseJudgeAvg.classList.toggle("hidden", els.entryScore.value === String(avg));
   }
 
   function openBeerModal(beer = null, preselectCompId = null) {
@@ -1155,9 +1644,14 @@
       els.beerStyle.value = beer.bjcp_style || "";
       els.beerBatchNotes.value = beer.batch_notes || "";
       els.beerStatus.value = beer.status || "Planned";
+      els.beerBatchNumber.value = beer.batch_number || "";
+      els.beerRecipe.value = beer.recipe_name || "";
+      els.beerBottles.value = beer.bottles_packaged ?? "";
+      els.beerReadyDays.value = beer.ready_days ?? "";
     } else {
       els.beerStatus.value = "Planned";
     }
+    updateBeerPlanHint(beer);
     els.beerCompChecks.innerHTML = state.competitions.length
       ? state.competitions
           .map((c) => {
@@ -1179,6 +1673,39 @@
     els.beerDeleteBtn.disabled = Boolean(entryCount);
     els.beerDeleteBtn.title = entryCount ? "Remove it from its competitions first" : "";
     openModal(els.beerModal);
+  }
+
+  // The style's estimated ready time, as the placeholder of the ready-time box.
+  function estimateReadyDays(style) {
+    const m = /^\s*(\d{1,2})\s*([A-Za-z])?\b/.exec(style || "");
+    if (!m) return 35;
+    const n = Number(m[1]);
+    const key = `${n}${(m[2] || "").toUpperCase()}`;
+    const table = {
+      "9A": 70, "9B": 90, "9C": 70, 10: 21, 11: 21, 12: 21, "12C": 28, 13: 28, 14: 28, 15: 28, 16: 28,
+      "17A": 42, "17B": 90, "17C": 60, "17D": 120, 18: 21, 19: 21, "19B": 35, 20: 28, "20C": 90,
+      21: 21, "21C": 14, "22A": 28, "22B": 42, "22C": 120, "22D": 120, 23: 180, "23A": 28, "23G": 28,
+      24: 28, 25: 35, "25C": 49, 26: 35, "26C": 56, "26D": 70, 27: 35, 28: 180, "28D": 28,
+      29: 42, 30: 42, 31: 35, 32: 42, 33: 90, 34: 42,
+    };
+    if (table[key] !== undefined) return table[key];
+    if (table[n] !== undefined) return table[n];
+    return n >= 1 && n <= 8 ? 42 : 35;
+  }
+
+  function updateBeerPlanHint(beer) {
+    const est = estimateReadyDays(els.beerStyle.value);
+    els.beerReadyDays.placeholder = `Style estimate: ${est} days`;
+    const bits = [];
+    if (beer && beer.brew_by) {
+      bits.push(`Brew by ${formatDate(beer.brew_by)} for its earliest competition still to ship${beer.brew_late ? " (late)" : ""}.`);
+    }
+    if (beer && beer.bottles_left !== null && beer.bottles_left !== undefined) {
+      bits.push(`${beer.bottles_used} bottle${beer.bottles_used === 1 ? "" : "s"} sent, ${beer.bottles_left} left, ${beer.bottles_needed} needed for entries not yet shipped.`);
+    } else if (beer && beer.bottles_needed) {
+      bits.push(`Entries not yet shipped need ${beer.bottles_needed} bottles.`);
+    }
+    els.beerPlanHint.textContent = bits.join(" ");
   }
 
   // "Select all" ticks every beer not yet in the competition; once all are ticked it clears them.
@@ -1322,7 +1849,18 @@
         bjcp_style: els.beerStyle.value,
         batch_notes: els.beerBatchNotes.value,
         status: els.beerStatus.value,
+        batch_number: els.beerBatchNumber.value,
+        recipe_name: els.beerRecipe.value,
+        bottles_packaged: numOrNull(els.beerBottles.value),
+        ready_days: numOrNull(els.beerReadyDays.value),
       };
+      if (payload.status === "Packaged" && payload.bottles_packaged === null) {
+        const answer = window.prompt("How many bottles did you package? (Leave blank to skip)", "");
+        if (answer !== null && answer.trim() !== "" && !Number.isNaN(Number(answer))) {
+          payload.bottles_packaged = Math.max(0, Math.round(Number(answer)));
+          els.beerBottles.value = String(payload.bottles_packaged);
+        }
+      }
       try {
         if (id) {
           await apiRequest(`/api/beers/${id}`, {
@@ -1395,7 +1933,85 @@
         }
       });
     });
-    document.getElementById("btnBackup").addEventListener("click", () => openModal(els.backupModal));
+    document.getElementById("btnBackup").addEventListener("click", () => {
+      els.icsUrl.textContent = new URL("/api/calendar.ics", window.location.href).href;
+      openModal(els.backupModal);
+    });
+    els.btnCopyIcs.addEventListener("click", () => copyText(els.icsUrl.textContent, "Calendar link copied."));
+
+    // Category and BOS place choices
+    for (const sel of [els.entryCategoryPlace, els.entryBosPlace]) {
+      sel.innerHTML = PLACES.map((pl) => `<option value="${pl}">${pl === "None" ? "None" : pl === "HM" ? "HM (unranked)" : pl}</option>`).join("");
+    }
+
+    // Judge score sheets in the entry form
+    els.btnAddJudge.addEventListener("click", () => {
+      state.editingJudges.push({ judge_name: "" });
+      renderJudgeRows();
+      const inputs = els.judgeRows.querySelectorAll('[data-judge-field="judge_name"]');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+    els.judgeRows.addEventListener("input", (e) => {
+      const input = e.target.closest("[data-judge-field]");
+      if (!input) return;
+      const row = input.closest("[data-judge-index]");
+      const j = state.editingJudges[Number(row.getAttribute("data-judge-index"))];
+      if (!j) return;
+      j[input.getAttribute("data-judge-field")] = input.value;
+      const total = judgeTotal(j);
+      row.querySelector(".judge-total").textContent = total === null ? "—" : String(total);
+      updateJudgeAvg();
+    });
+    els.judgeRows.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-judge-remove]");
+      if (!btn) return;
+      state.editingJudges.splice(Number(btn.getAttribute("data-judge-remove")), 1);
+      renderJudgeRows();
+    });
+    els.btnUseJudgeAvg.addEventListener("click", () => {
+      els.entryScore.value = els.btnUseJudgeAvg.dataset.avg || "";
+      updateJudgeAvg();
+    });
+    els.entryScore.addEventListener("input", updateJudgeAvg);
+    els.beerStyle.addEventListener("input", () => updateBeerPlanHint(null));
+
+    // Brewer profile
+    const profileFields = {
+      name: "profName", email: "profEmail", phone: "profPhone", address: "profAddress", clubs: "profClubs",
+      circuits: "profCircuits", aha_number: "profAha", bjcp_id: "profBjcp", mhp_number: "profMhp",
+    };
+    document.getElementById("btnProfile").addEventListener("click", () => {
+      for (const [key, id] of Object.entries(profileFields)) {
+        document.getElementById(id).value = state.profile[key] || "";
+      }
+      openModal(els.profileModal);
+    });
+    els.profileForm.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-copy]");
+      if (!btn) return;
+      e.preventDefault();
+      const value = document.getElementById(btn.getAttribute("data-copy")).value;
+      if (value) copyText(value, "Copied.");
+    });
+    els.profileForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runFormOnce(els.profileForm, async () => {
+        const payload = Object.fromEntries(
+          Object.entries(profileFields).map(([key, id]) => [key, document.getElementById(id).value])
+        );
+        try {
+          state.profile = await apiRequest("/api/profile", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          closeModal(els.profileModal);
+          showToast("Profile saved.");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1413,6 +2029,7 @@
     els.tabCalendar.addEventListener("click", () => setView("calendar"));
     els.tabBeers.addEventListener("click", () => setView("beers"));
     els.tabEntries.addEventListener("click", () => setView("entries"));
+    els.tabResults.addEventListener("click", () => setView("results"));
 
     els.filterSearch.addEventListener("input", (e) => {
       state.filters.search = e.target.value.trim();
@@ -1446,7 +2063,42 @@
       renderAll();
     });
 
-    els.reminderBanner.addEventListener("click", (e) => {
+    els.reminderBanner.addEventListener("click", async (e) => {
+      const follow = e.target.closest("[data-followup]");
+      if (follow) {
+        const compId = Number(follow.getAttribute("data-comp-id"));
+        const what = follow.getAttribute("data-followup");
+        try {
+          if (what === "delete") {
+            if (!window.confirm("Delete this competition with its entries, scores and score sheets? Your beers stay saved.")) return;
+            await apiRequest(`/api/competitions/${compId}`, { method: "DELETE" });
+            showToast("Competition deleted.");
+          } else {
+            await apiRequest(`/api/competitions/${compId}/status`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ manual_status: what }),
+            });
+            showToast(what === "judged" ? "Marked judged. Add scores when you have them." : "Marked shipped.");
+          }
+          await loadDashboard();
+        } catch (err) {
+          showToast(err.message, true);
+        }
+        return;
+      }
+      const compChip = e.target.closest("[data-focus-comp]");
+      if (compChip) {
+        state.focusCompId = Number(compChip.getAttribute("data-focus-comp"));
+        setView("competitions");
+        return;
+      }
+      const beerChip = e.target.closest("[data-focus-beer]");
+      if (beerChip) {
+        state.focusBeerId = Number(beerChip.getAttribute("data-focus-beer"));
+        setView("beers");
+        return;
+      }
       const chip = e.target.closest("[data-filter-status]");
       if (!chip) return;
       state.filters.compStatus = chip.getAttribute("data-filter-status");
@@ -1477,6 +2129,11 @@
         delivery_method: els.compDeliveryMethod.value,
         manual_status: els.compManualStatus.value,
         notes: els.compNotes.value,
+        entered: els.compEntered.checked,
+        paid: els.compPaid.checked,
+        entry_fee: numOrNull(els.compEntryFee.value),
+        bottles_per_entry: numOrNull(els.compBottles.value),
+        shipping_cost: numOrNull(els.compShippingCost.value),
       };
       try {
         if (id) {
@@ -1516,9 +2173,16 @@
         beer_status: els.entryBeerStatus.value,
         entry_status: els.entryCompStatus.value || els.entryBeerStatus.value,
         score: els.entryScore.value === "" ? null : Number(els.entryScore.value),
-        award: els.entryAward.value,
+        category_place: els.entryCategoryPlace.value,
+        bos_place: els.entryBosPlace.value,
         batch_notes: els.entryBatchNotes.value,
         judge_notes: els.entryJudgeNotes.value,
+        judge_scores: (state.editingJudges || [])
+          .filter((j) => j.judge_name || judgeTotal(j) !== null)
+          .map((j) => ({
+            judge_name: j.judge_name || "",
+            ...Object.fromEntries(SECTIONS.map((sec) => [sec.key, numOrNull(j[sec.key])])),
+          })),
       };
       try {
         if (beerChoice !== "new") {
@@ -1643,6 +2307,19 @@
           renderAll();
         } else if (action === "toggle-comp") {
           setCompCollapsed(compId, !isCompCollapsed(compId));
+        } else if (action === "toggle-flag") {
+          const comp = state.competitions.find((c) => c.id === compId);
+          const flag = btn.getAttribute("data-flag");
+          if (!comp) return;
+          await apiRequest(`/api/competitions/${compId}/flags`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ [flag]: !comp[flag] }),
+          });
+          await loadDashboard();
+        } else if (action === "open-beer") {
+          state.focusBeerId = Number(btn.getAttribute("data-beer-id"));
+          setView("beers");
         } else if (action === "open-comp") {
           state.focusCompId = compId;
           setView("competitions");
