@@ -432,7 +432,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         db.init_db(settings.db_path, settings.sqlite_vfs)
         yield
 
-    application = FastAPI(title="Homebrew Competition Tracker", version="1.1.0", lifespan=lifespan)
+    application = FastAPI(title="Homebrew Competition Tracker", version="1.1.1", lifespan=lifespan)
     application.state.settings = settings
 
     def _find(items: list[dict[str, Any]], item_id: int, what: str) -> dict[str, Any]:
