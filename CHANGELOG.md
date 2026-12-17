@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0 (2026-12-17)
+
+### Added
+
+- **Restore** in Export & Backup: replace all data from a .zip backup or a .json export. The current database is kept first as `before-restore-<date>-<time>.db` in the data folder.
+- Printable **Bottling list** and **Packing list** for each competition, under **More ▾** on its card.
+- **Print Lists…** on the Beers tab: an all-beers bottling list and an itemized shipping list (one tick box per bottle) for the competitions you choose. Ones marked Entered or Paid are chosen for you.
+- Marking a competition Shipped or Judged asks whether to mark its beers the same way.
+- Costs (fees, shipping, money spent, cost per medal) are hidden behind spoilers until you click one.
+
+### Changed
+
+- Competition cards show only **+ Add Beers** and **Edit**. Status changes, printable lists, Remove All Beers and Delete are in the **More ▾** menu.
+
+### Fixed
+
+- The Export & Backup dialog no longer overflows: the calendar link wraps and its two buttons fit.
+
 ## 1.1.1 (2026-12-16)
 
 ### Fixed
