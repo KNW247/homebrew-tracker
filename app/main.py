@@ -177,6 +177,8 @@ class CompetitionImportPayload(BaseModel):
 
 class CompetitionStatusPayload(BaseModel):
     manual_status: str
+    # With shipped or judged: also set that status on the competition's beer entries.
+    apply_to_entries: bool = False
 
     @field_validator("manual_status")
     @classmethod
@@ -515,6 +517,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.update_competition_status(conn, comp_id, payload.manual_status):
                 raise HTTPException(status_code=404, detail="Competition not found")
+            if payload.apply_to_entries and payload.manual_status in ("shipped", "judged"):
+                db.set_competition_entries_status(conn, comp_id, payload.manual_status.capitalize())
         state = _load_full_state(settings)
         for comp in state["competitions"]:
             if int(comp["id"]) == comp_id:

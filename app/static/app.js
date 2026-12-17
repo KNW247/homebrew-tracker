@@ -1832,6 +1832,32 @@
     showToast("Score sheet deleted.");
   }
 
+  // Mark a competition Shipped, Judged or back to Auto. For Shipped or Judged, when some of its
+  // beers aren't marked that way yet, ask whether to mark them too.
+  async function setCompetitionStatus(compId, status) {
+    const comp = state.competitions.find((c) => c.id === compId);
+    let applyToEntries = false;
+    if (comp && (status === "shipped" || status === "judged")) {
+      const label = status === "shipped" ? "Shipped" : "Judged";
+      const skip = status === "shipped" ? ["Shipped", "Judged"] : ["Judged"];
+      const pending = state.entries.filter((e) => e.competition_id === compId && !skip.includes(e.entry_status));
+      if (pending.length) {
+        const n = pending.length;
+        applyToEntries = window.confirm(
+          `Also mark the ${n} beer${n === 1 ? "" : "s"} in ${comp.name} as ${label}?\n\n` +
+            pending.map((e) => `• ${e.beer_name}`).join("\n") +
+            `\n\nOK marks the beers too. Cancel marks only the competition.`
+        );
+      }
+    }
+    await apiRequest(`/api/competitions/${compId}/status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ manual_status: status, apply_to_entries: applyToEntries }),
+    });
+    return applyToEntries;
+  }
+
   // ---- Printable bottling and packing lists ----
   function printListHtml(kind, comp) {
     const entries = state.entries
@@ -2334,12 +2360,9 @@
             await apiRequest(`/api/competitions/${compId}`, { method: "DELETE" });
             showToast("Competition deleted.");
           } else {
-            await apiRequest(`/api/competitions/${compId}/status`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ manual_status: what }),
-            });
-            showToast(what === "judged" ? "Marked judged. Add scores when you have them." : "Marked shipped.");
+            const withBeers = await setCompetitionStatus(compId, what);
+            const beers = withBeers ? " with its beers" : "";
+            showToast(what === "judged" ? `Marked judged${beers}. Add scores when you have them.` : `Marked shipped${beers}.`);
           }
           await loadDashboard();
         } catch (err) {
@@ -2613,13 +2636,9 @@
           showToast("Competition deleted.");
         } else if (action === "set-comp-status") {
           const status = btn.getAttribute("data-status");
-          await apiRequest(`/api/competitions/${compId}/status`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ manual_status: status }),
-          });
+          const withBeers = await setCompetitionStatus(compId, status);
           await loadDashboard();
-          showToast("Competition status updated.");
+          showToast(withBeers ? "Competition and its beers updated." : "Competition status updated.");
         } else if (action === "add-entry-for-comp") {
           openEntryModal(null, compId);
         } else if (action === "remove-all-entries") {
