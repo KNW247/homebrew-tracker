@@ -442,38 +442,74 @@
         <button class="btn-close" data-close-modal="backupModal" type="button" aria-label="Close">×</button>
       </div>
       <div class="modal-body backup-options">
+        <h3 class="backup-section">Save a copy</h3>
         <a class="backup-card" href="/api/backup">
-          <div>
+          <div class="backup-text">
             <strong>Full ZIP Backup (Recommended)</strong>
             <p>Consistent SQLite database snapshot, JSON export, and all uploaded score sheets.</p>
           </div>
-          <span class="btn btn-primary">Download .zip</span>
+          <span class="backup-buttons"><span class="btn btn-primary">Download .zip</span></span>
         </a>
         <a class="backup-card" href="/api/export/json">
-          <div>
+          <div class="backup-text">
             <strong>JSON Data Export</strong>
             <p>Complete competitions, entries, scores, awards, and sheet metadata.</p>
           </div>
-          <span class="btn btn-secondary">Download .json</span>
+          <span class="backup-buttons"><span class="btn btn-secondary">Download .json</span></span>
+        </a>
+        <a class="backup-card" href="/api/export/csv">
+          <div class="backup-text">
+            <strong>Entries CSV Spreadsheet</strong>
+            <p>Flat table of all entries, styles, scores, awards, and judge notes.</p>
+          </div>
+          <span class="backup-buttons"><span class="btn btn-secondary">Download .csv</span></span>
         </a>
         <div class="backup-card">
-          <div>
+          <div class="backup-text">
             <strong>Calendar Feed (.ics)</strong>
             <p>Subscribe in your calendar app to see package, ship, deadline, judging and brew-by dates. It updates as you edit.</p>
-            <p><code id="icsUrl"></code></p>
+            <code id="icsUrl" class="ics-url"></code>
           </div>
-          <span class="row-actions">
+          <span class="backup-buttons">
             <button id="btnCopyIcs" class="btn btn-secondary" type="button">Copy link</button>
             <a class="btn btn-ghost" href="/api/calendar.ics" download>Download</a>
           </span>
         </div>
-        <a class="backup-card" href="/api/export/csv">
-          <div>
-            <strong>Entries CSV Spreadsheet</strong>
-            <p>Flat table of all entries, styles, scores, awards, and judge notes.</p>
+
+        <h3 class="backup-section">Restore</h3>
+        <div class="backup-card restore-card">
+          <div class="backup-text">
+            <strong>Restore from a Backup</strong>
+            <p>Choose a .zip backup or a .json export from this app. It replaces everything in the tracker now.
+              Your current data is saved first as a before-restore copy in the data folder.</p>
+            <p id="restoreFileName" class="restore-file muted-small"></p>
           </div>
-          <span class="btn btn-secondary">Download .csv</span>
-        </a>
+          <span class="backup-buttons">
+            <label class="btn btn-secondary" for="restoreFile">Choose file…</label>
+            <button id="btnRestore" class="btn btn-danger" type="button" disabled>Restore</button>
+          </span>
+          <input id="restoreFile" type="file" accept=".zip,.json,application/zip,application/json" class="hidden" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Printable list (bottling or packing) -->
+  <div id="printModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="printModalTitle">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h2 id="printModalTitle">Printable List</h2>
+        <div class="modal-header-actions">
+          <button id="btnPrintList" class="btn btn-primary btn-sm" type="button">Print</button>
+          <button class="btn-close" data-close-modal="printModal" type="button" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="printPicker" class="print-picker hidden"></div>
+        <div class="print-back hidden" id="printBack">
+          <button class="btn btn-ghost btn-sm" type="button" id="btnPrintBack">← Change competitions</button>
+        </div>
+        <div id="printBody" class="print-sheet"></div>
       </div>
     </div>
   </div>

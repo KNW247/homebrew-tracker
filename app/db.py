@@ -467,6 +467,19 @@ def update_competition_status(conn: sqlite3.Connection, comp_id: int, manual_sta
     return cur.rowcount > 0
 
 
+def set_competition_entries_status(conn: sqlite3.Connection, comp_id: int, status: str) -> int:
+    """Mark every entry in a competition Shipped or Judged. Shipped leaves Judged entries alone."""
+    if status not in COMPETITION_ENTRY_STATUSES:
+        raise ValueError(f"status must be one of {COMPETITION_ENTRY_STATUSES}")
+    skip = ("Shipped", "Judged") if status == "Shipped" else ("Judged",)
+    cur = conn.execute(
+        f"UPDATE entries SET entry_status = ?, updated_at = ? WHERE competition_id = ? "
+        f"AND entry_status NOT IN ({', '.join('?' for _ in skip)})",
+        (status, utc_now_iso(), comp_id, *skip),
+    )
+    return cur.rowcount
+
+
 def update_competition_flags(conn: sqlite3.Connection, comp_id: int, flags: dict[str, bool]) -> bool:
     """Set the Entered and/or Paid flags of a competition."""
     sets = [f"{name} = ?" for name in ("entered", "paid") if name in flags]

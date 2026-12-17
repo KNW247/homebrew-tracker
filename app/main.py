@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import re
+import shutil
 import tempfile
 import uuid
 import zipfile
@@ -20,12 +21,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from app import db
 from app.config import Settings, load_settings
 from app.calendar_feed import build_calendar
 from app.guide import render_guide
 from app.importer import import_competition_from_url
+from app.restore import RestoreError, restore_from_upload
 from app.logic import (
     AWARDS,
     COMPETITION_MANUAL_STATUSES,
@@ -46,6 +49,8 @@ from app.logic import (
 BEER_STATUSES = db.BEER_STATUSES
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+# A full ZIP backup holds every score sheet, so it may be far larger than one upload.
+RESTORE_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
 _ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 
@@ -172,6 +177,8 @@ class CompetitionImportPayload(BaseModel):
 
 class CompetitionStatusPayload(BaseModel):
     manual_status: str
+    # With shipped or judged: also set that status on the competition's beer entries.
+    apply_to_entries: bool = False
 
     @field_validator("manual_status")
     @classmethod
@@ -432,7 +439,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         db.init_db(settings.db_path, settings.sqlite_vfs)
         yield
 
-    application = FastAPI(title="Homebrew Competition Tracker", version="1.1.1", lifespan=lifespan)
+    application = FastAPI(title="Homebrew Competition Tracker", version="1.2.0", lifespan=lifespan)
     application.state.settings = settings
 
     def _find(items: list[dict[str, Any]], item_id: int, what: str) -> dict[str, Any]:
@@ -510,6 +517,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             if not db.update_competition_status(conn, comp_id, payload.manual_status):
                 raise HTTPException(status_code=404, detail="Competition not found")
+            if payload.apply_to_entries and payload.manual_status in ("shipped", "judged"):
+                db.set_competition_entries_status(conn, comp_id, payload.manual_status.capitalize())
         state = _load_full_state(settings)
         for comp in state["competitions"]:
             if int(comp["id"]) == comp_id:
@@ -933,6 +942,31 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             filename=zip_path.name,
             background=BackgroundTask(_cleanup),
         )
+
+    @application.post("/api/restore")
+    async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
+        """Replace all data with a ZIP backup or JSON export. The old database is kept aside."""
+        work_dir = Path(tempfile.mkdtemp(prefix="hb-restore-"))
+        try:
+            upload_path = work_dir / "upload"
+            size = 0
+            with open(upload_path, "wb") as out:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > RESTORE_MAX_BYTES:
+                        raise HTTPException(status_code=413, detail="That backup is too large to restore here.")
+                    out.write(chunk)
+            if not size:
+                raise HTTPException(status_code=400, detail="The chosen file is empty.")
+            try:
+                return await run_in_threadpool(
+                    restore_from_upload,
+                    upload_path, work_dir, settings.db_path, settings.upload_dir, settings.sqlite_vfs
+                )
+            except RestoreError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
 
     return application
 

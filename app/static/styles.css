@@ -798,7 +798,18 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-x: hidden;
 }
+
+.backup-section {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.backup-section:first-child { margin-top: 0; }
 
 .backup-card {
   display: flex;
@@ -811,6 +822,35 @@ body {
   border-radius: 10px;
   text-decoration: none;
   color: var(--text);
+  min-width: 0;
+}
+/* The text takes the spare width and may wrap; the buttons keep their size. */
+.backup-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.backup-buttons {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.ics-url {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  color: var(--text-muted);
+}
+.restore-card { border-color: rgba(226, 85, 85, 0.35); }
+.restore-card:hover { border-color: rgba(226, 85, 85, 0.35); }
+.restore-file:empty { display: none; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .backup-card { flex-direction: column; align-items: stretch; }
+  .backup-buttons { justify-content: flex-start; }
 }
 .backup-card:hover {
   border-color: var(--accent);
@@ -1185,3 +1225,136 @@ body {
 .inv-tile strong { font-size: 1.4rem; }
 .inv-note { flex: 1; min-width: 200px; }
 .inv-line { font-size: 0.85rem; }
+
+/* ---- Competition card "More" menu ---- */
+.menu-wrap { position: relative; }
+.menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 190px;
+  padding: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+}
+.menu.hidden { display: none; }
+.menu-label {
+  padding: 4px 10px 2px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.menu-item {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus-visible { background: var(--bg-muted); outline: none; }
+.menu-item-danger { color: var(--danger); }
+.menu-item-danger:hover,
+.menu-item-danger:focus-visible { background: var(--danger-soft); }
+.menu-sep { height: 1px; margin: 5px 4px; background: var(--border); }
+.comp-actions { align-items: center; }
+
+/* ---- Cost spoilers: hidden until clicked ---- */
+.cost-spoiler {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.15s, color 0.15s;
+}
+.costs-hidden .cost-spoiler {
+  color: transparent !important;
+  background: var(--bg-muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+  user-select: none;
+  padding: 0 2px;
+}
+.costs-hidden .cost-spoiler:hover { background: var(--border); }
+.cost-spoiler:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- Printable lists: shown on a white page on screen and on paper ---- */
+.print-sheet {
+  background: #ffffff;
+  color: #111111;
+  border-radius: 8px;
+  padding: 22px 26px;
+  font-size: 0.9rem;
+}
+.print-sheet h1 { margin: 0; font-size: 1.35rem; }
+.print-sheet h2 { margin: 2px 0 12px; font-size: 1.05rem; font-weight: 600; color: #333333; }
+.print-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px 16px;
+  margin: 0 0 14px;
+}
+.print-facts dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #666666; }
+.print-facts dd { margin: 0; font-weight: 600; }
+.print-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+.print-table th,
+.print-table td { border-bottom: 1px solid #cccccc; padding: 7px 6px; text-align: left; vertical-align: middle; }
+.print-table th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: #555555; border-bottom: 2px solid #333333; }
+.print-table tfoot td { border-bottom: none; border-top: 2px solid #333333; font-weight: 700; }
+.print-table .num { text-align: right; }
+.print-check { width: 28px; }
+.print-box {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #333333;
+  border-radius: 2px;
+  vertical-align: middle;
+  flex: 0 0 auto;
+}
+.print-blank { display: inline-block; min-width: 70px; border-bottom: 1px solid #333333; height: 1em; }
+.print-checklist { list-style: none; margin: 0 0 14px; padding: 0; }
+.print-checklist li { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.print-notes { min-height: 70px; border-top: 1px solid #cccccc; padding-top: 6px; }
+.print-from { margin-top: 10px; }
+.print-pre { white-space: pre-wrap; }
+.print-empty { color: #666666; font-style: italic; }
+
+.print-sub { margin: 2px 0 12px; color: #444444; font-size: 0.85rem; }
+.print-small { font-size: 0.78rem; color: #555555; }
+.print-section { margin-bottom: 18px; break-inside: avoid-page; }
+.print-section h2 { margin-bottom: 0; }
+.print-boxes { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.print-picker { display: flex; flex-direction: column; gap: 6px; }
+.print-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+.print-pick > span:first-of-type { flex: 1; min-width: 0; }
+.print-back { margin-bottom: 10px; }
+
+@media print {
+  body.printing > *:not(#printModal),
+  body:has(#printModal:not(.hidden)) > *:not(#printModal) { display: none !important; }
+  body.printing, body:has(#printModal:not(.hidden)) { background: #ffffff; }
+  #printModal { position: static; display: block; padding: 0; background: none; }
+  #printModal .modal { max-width: none; max-height: none; border: none; box-shadow: none; overflow: visible; background: #ffffff; }
+  #printModal .modal-header,
+  #printModal .print-back,
+  #printModal .print-picker { display: none !important; }
+  #printModal .modal-body { padding: 0; overflow: visible; }
+  .print-sheet { padding: 0; border-radius: 0; }
+  .print-table tr { break-inside: avoid; }
+}
