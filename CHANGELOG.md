@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 (2026-12-16)
+
+### Fixed
+
+- The judge score table no longer cuts off the Overall column.
+
 ## 1.1.0 (2026-12-16)
 
 Existing databases upgrade on their own the first time the new version starts. Make a backup first, as always.
