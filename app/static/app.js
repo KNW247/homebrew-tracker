@@ -72,6 +72,9 @@
     printModalTitle: document.getElementById("printModalTitle"),
     printBody: document.getElementById("printBody"),
     btnPrintList: document.getElementById("btnPrintList"),
+    printPicker: document.getElementById("printPicker"),
+    printBack: document.getElementById("printBack"),
+    btnPrintBack: document.getElementById("btnPrintBack"),
     filterSearch: document.getElementById("filterSearch"),
     filterCompStatus: document.getElementById("filterCompStatus"),
     filterEntryStatus: document.getElementById("filterEntryStatus"),
@@ -882,6 +885,7 @@
         <div class="inv-tile"><span class="stat-label">Reserved for competitions</span><strong>${sum("bottles_reserved")}</strong></div>
         <div class="inv-tile"><span class="stat-label">Free to enter</span><strong class="${sum("bottles_free") < 0 ? "text-danger" : ""}">${sum("bottles_free")}</strong></div>
         <span class="muted-small inv-note">${counted.length} beer${counted.length === 1 ? "" : "s"} with a bottle count${notCounted ? ` · ${notCounted} packaged without one` : ""}. A beer's bottles are reserved once it's entered in a competition and leave stock when it ships.</span>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="print-all-lists">Print Lists…</button>
         <button class="btn btn-danger btn-sm" type="button" data-action="delete-all-beers">Delete All Beers</button>
       </div>`;
     els.mainContent.innerHTML = `
@@ -1969,12 +1973,166 @@
       ${comp.notes ? `<div class="print-from"><strong>Competition notes</strong><div class="print-pre">${escapeHtml(comp.notes)}</div></div>` : ""}`;
   }
 
+  function showPrintSheet(title, html, fromPicker) {
+    els.printModalTitle.textContent = title;
+    els.printBody.innerHTML = html;
+    els.printBody.classList.remove("hidden");
+    els.printPicker.classList.add("hidden");
+    els.printBack.classList.toggle("hidden", !fromPicker);
+    els.btnPrintList.classList.remove("hidden");
+    openModal(els.printModal);
+  }
+
   function openPrintList(kind, compId) {
     const comp = state.competitions.find((c) => c.id === compId);
     if (!comp) return;
-    els.printModalTitle.textContent = kind === "bottling" ? "Bottling List" : "Packing List";
-    els.printBody.innerHTML = printListHtml(kind, comp);
+    showPrintSheet(kind === "bottling" ? "Bottling List" : "Packing List", printListHtml(kind, comp), false);
+  }
+
+  // ---- Lists across competitions (Beers tab) ----
+  // Competitions still to ship that have beers entered.
+  function printableComps() {
+    return state.competitions
+      .filter((c) => !["Shipped", "Judged"].includes(c.status))
+      .filter((c) => state.entries.some((e) => e.competition_id === c.id && !["Shipped", "Judged"].includes(e.entry_status)))
+      .sort((a, b) => String(a.target_ship_date || a.shipping_deadline).localeCompare(String(b.target_ship_date || b.shipping_deadline)));
+  }
+
+  function openPrintPicker() {
+    const comps = printableComps();
+    const row = (c) => `
+      <label class="print-pick">
+        <input type="checkbox" value="${c.id}" ${c.entered || c.paid ? "checked" : ""} />
+        <span><strong>${escapeHtml(c.name)}</strong>
+          <span class="muted-small"> · ship by ${escapeHtml(formatDate(c.target_ship_date))} · ${c.entry_count} beer${c.entry_count === 1 ? "" : "s"}</span></span>
+        ${c.entered ? '<span class="badge badge-shipped">Entered</span>' : ""}
+        ${c.paid ? '<span class="badge badge-judged">Paid</span>' : ""}
+      </label>`;
+    const marked = comps.filter((c) => c.entered || c.paid);
+    const others = comps.filter((c) => !(c.entered || c.paid));
+    els.printPicker.innerHTML = comps.length
+      ? `<p class="muted-small">Choose the competitions to include. Ones marked Entered or Paid are ticked for you.
+           Shipped and judged competitions are left out.</p>
+         ${marked.length ? `<h3 class="backup-section">Entered or paid</h3>${marked.map(row).join("")}` : ""}
+         ${others.length ? `<h3 class="backup-section">Not marked entered or paid</h3>${others.map(row).join("")}` : ""}
+         <div class="modal-footer">
+           <button class="btn btn-secondary" type="button" data-print-all="bottling">Bottling List</button>
+           <button class="btn btn-primary" type="button" data-print-all="shipping">Shipping List</button>
+         </div>`
+      : `<p class="muted-small">No competitions are waiting to ship with beers entered.</p>`;
+    els.printModalTitle.textContent = "Print Lists";
+    els.printPicker.classList.remove("hidden");
+    els.printBody.classList.add("hidden");
+    els.printBack.classList.add("hidden");
+    els.btnPrintList.classList.add("hidden");
     openModal(els.printModal);
+  }
+
+  function allListsHtml(kind, compIds) {
+    const comps = printableComps().filter((c) => compIds.includes(c.id));
+    const compMap = new Map(comps.map((c) => [c.id, c]));
+    const beerMap = new Map(state.beers.map((b) => [b.id, b]));
+    const entries = state.entries.filter(
+      (e) => compMap.has(e.competition_id) && !["Shipped", "Judged"].includes(e.entry_status)
+    );
+    const box = '<span class="print-box" aria-hidden="true"></span>';
+    const blank = '<span class="print-blank"></span>';
+    const per = (c) => (c.bottles_per_entry === null || c.bottles_per_entry === undefined ? null : c.bottles_per_entry);
+    const qty = (n, unknown) => (unknown ? (n ? `${n}+?` : "?") : String(n));
+    const compNames = `<p class="print-sub">${comps.map((c) => escapeHtml(c.name)).join(" · ")}</p>`;
+
+    if (kind === "bottling") {
+      const byBeer = new Map();
+      for (const e of entries) {
+        const key = e.beer_id ?? `e${e.id}`;
+        if (!byBeer.has(key)) byBeer.set(key, { beer: beerMap.get(e.beer_id) || { name: e.beer_name, bjcp_style: e.bjcp_style }, list: [] });
+        byBeer.get(key).list.push(compMap.get(e.competition_id));
+      }
+      const groups = [...byBeer.values()].map((g) => {
+        const unknown = g.list.some((c) => per(c) === null);
+        const needed = g.list.reduce((a, c) => a + (per(c) || 0), 0);
+        const by = g.list.map((c) => c.prep_date).filter(Boolean).sort()[0] || "";
+        const stock = g.beer.bottles_left;
+        const hasStock = stock !== null && stock !== undefined;
+        return { ...g, unknown, needed, by, stock, hasStock, toFill: hasStock ? Math.max(0, needed - stock) : needed };
+      });
+      groups.sort((a, b) => (a.by || "9999").localeCompare(b.by || "9999") || String(a.beer.name).localeCompare(String(b.beer.name)));
+      const totalNeeded = groups.reduce((a, g) => a + g.needed, 0);
+      const totalFill = groups.reduce((a, g) => a + g.toFill, 0);
+      const anyUnknown = groups.some((g) => g.unknown);
+      const rows = groups
+        .map(
+          (g) => `<tr><td class="print-check">${box}</td>
+            <td><strong>${escapeHtml(g.beer.name)}</strong><div class="print-small">${escapeHtml(g.beer.bjcp_style || "")}</div></td>
+            <td>${escapeHtml(g.beer.batch_number || "") || "—"}</td>
+            <td>${escapeHtml(formatDate(g.by))}</td>
+            <td class="print-small">${g.list.map((c) => `${escapeHtml(c.name)} (${per(c) ?? "?"})`).join("<br>")}</td>
+            <td class="num">${qty(g.needed, g.unknown)}</td>
+            <td class="num">${g.hasStock ? g.stock : "—"}</td>
+            <td class="num"><strong>${qty(g.toFill, g.unknown)}</strong></td></tr>`
+        )
+        .join("");
+      return `
+        <h1>Bottling list: all beers</h1>
+        ${compNames}
+        ${
+          groups.length
+            ? `<table class="print-table">
+                <thead><tr><th></th><th>Beer</th><th>Batch</th><th>Bottle by</th><th>Competitions (bottles)</th>
+                  <th class="num">Needed</th><th class="num">In stock</th><th class="num">To fill</th></tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot><tr><td></td><td colspan="4">Total: ${groups.length} beer${groups.length === 1 ? "" : "s"}</td>
+                  <td class="num">${qty(totalNeeded, anyUnknown)}</td><td></td><td class="num">${qty(totalFill, anyUnknown)}</td></tr></tfoot>
+              </table>
+              <p class="print-small">Needed adds up Bottles Required for each competition. To fill is what's needed less the bottles in stock.
+                ${anyUnknown ? "? means a competition has no Bottles Required set." : ""}</p>`
+            : `<p class="print-empty">No beers left to bottle for these competitions.</p>`
+        }
+        <div class="print-notes"><strong>Notes</strong></div>`;
+    }
+
+    let grand = 0;
+    let anyUnknown = false;
+    const sections = comps
+      .map((c) => {
+        const list = entries
+          .filter((e) => e.competition_id === c.id)
+          .sort((a, b) => String(a.beer_name).localeCompare(String(b.beer_name)));
+        if (!list.length) return "";
+        const n = per(c);
+        if (n === null) anyUnknown = true;
+        grand += (n || 0) * list.length;
+        const isDropoff = c.delivery_method === "dropoff";
+        const rows = list
+          .map((e) => {
+            const beer = beerMap.get(e.beer_id) || {};
+            const boxes = n === null ? blank : `<span class="print-boxes">${box.repeat(n)}</span>`;
+            return `<tr><td><strong>${escapeHtml(e.beer_name)}</strong></td>
+              <td>${escapeHtml(beer.batch_number || "") || "—"}</td>
+              <td>${escapeHtml(e.bjcp_style) || "—"}</td>
+              <td class="num">${n ?? "?"}</td><td>${boxes}</td></tr>`;
+          })
+          .join("");
+        return `
+          <section class="print-section">
+            <h2>${escapeHtml(c.name)}</h2>
+            <p class="print-sub">${isDropoff ? "Drop off" : "Ship"} by ${escapeHtml(formatDate(c.target_ship_date))}
+              · deadline ${escapeHtml(formatDate(c.shipping_deadline))} · ${escapeHtml(formatDeliveryMethod(c.delivery_method))}
+              · ${c.entered ? "entered" : "not entered"}, ${c.paid ? "paid" : "not paid"}</p>
+            <table class="print-table">
+              <thead><tr><th>Beer</th><th>Batch</th><th>Style</th><th class="num">Bottles</th><th>Packed (one box per bottle)</th></tr></thead>
+              <tbody>${rows}</tbody>
+              <tfoot><tr><td colspan="3">${list.length} entr${list.length === 1 ? "y" : "ies"}</td>
+                <td class="num">${n === null ? "?" : n * list.length}</td><td></td></tr></tfoot>
+            </table>
+            ${isDropoff ? "" : `<p class="print-small">${box} Box sealed &nbsp; Tracking number ${blank}</p>`}
+          </section>`;
+      })
+      .join("");
+    return `
+      <h1>Shipping list: all bottles</h1>
+      <p class="print-sub">${comps.length} competition${comps.length === 1 ? "" : "s"} · ${qty(grand, anyUnknown)} bottles in all</p>
+      ${sections || `<p class="print-empty">Nothing left to ship for these competitions.</p>`}`;
   }
 
   // ---- "More" menu on competition cards ----
@@ -2196,6 +2354,24 @@
     });
 
     // Printable lists
+    els.printPicker.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-print-all]");
+      if (!btn) return;
+      const ids = [...els.printPicker.querySelectorAll("input:checked")].map((i) => Number(i.value));
+      if (!ids.length) {
+        showToast("Tick at least one competition.", true);
+        return;
+      }
+      const kind = btn.getAttribute("data-print-all");
+      showPrintSheet(kind === "bottling" ? "Bottling List" : "Shipping List", allListsHtml(kind, ids), true);
+    });
+    els.btnPrintBack.addEventListener("click", () => {
+      els.printPicker.classList.remove("hidden");
+      els.printBody.classList.add("hidden");
+      els.printBack.classList.add("hidden");
+      els.btnPrintList.classList.add("hidden");
+      els.printModalTitle.textContent = "Print Lists";
+    });
     els.btnPrintList.addEventListener("click", () => {
       document.body.classList.add("printing");
       window.print();
@@ -2592,6 +2768,8 @@
         } else if (action === "toggle-menu") {
           toggleMenu(btn);
           return;
+        } else if (action === "print-all-lists") {
+          openPrintPicker();
         } else if (action === "print-list") {
           closeMenus();
           openPrintList(btn.getAttribute("data-list"), compId);

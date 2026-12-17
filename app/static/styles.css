@@ -1326,13 +1326,34 @@ body {
 .print-pre { white-space: pre-wrap; }
 .print-empty { color: #666666; font-style: italic; }
 
+.print-sub { margin: 2px 0 12px; color: #444444; font-size: 0.85rem; }
+.print-small { font-size: 0.78rem; color: #555555; }
+.print-section { margin-bottom: 18px; break-inside: avoid-page; }
+.print-section h2 { margin-bottom: 0; }
+.print-boxes { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.print-picker { display: flex; flex-direction: column; gap: 6px; }
+.print-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+.print-pick > span:first-of-type { flex: 1; min-width: 0; }
+.print-back { margin-bottom: 10px; }
+
 @media print {
   body.printing > *:not(#printModal),
   body:has(#printModal:not(.hidden)) > *:not(#printModal) { display: none !important; }
   body.printing, body:has(#printModal:not(.hidden)) { background: #ffffff; }
   #printModal { position: static; display: block; padding: 0; background: none; }
   #printModal .modal { max-width: none; max-height: none; border: none; box-shadow: none; overflow: visible; background: #ffffff; }
-  #printModal .modal-header { display: none; }
+  #printModal .modal-header,
+  #printModal .print-back,
+  #printModal .print-picker { display: none !important; }
   #printModal .modal-body { padding: 0; overflow: visible; }
   .print-sheet { padding: 0; border-radius: 0; }
   .print-table tr { break-inside: avoid; }

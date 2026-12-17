@@ -81,6 +81,11 @@ Two printable checklists help on bottling and shipping day. Open **More ▾** on
 - The **bottling list** shows each beer with its batch number, style, bottles to fill (from Bottles Required) and bottles in stock, with the package and ship dates.
 - The **packing list** (a drop-off list for drop-off competitions) has a Packed and a Labeled box for each beer, the deadline, whether you've entered and paid, and steps such as the tracking number. Your profile name and address print as the return address.
 
+To plan several competitions at once, click **Print Lists…** on the **Beers** tab. Tick the competitions to include (ones marked Entered or Paid are ticked for you; shipped and judged ones are left out), then choose:
+
+- **Bottling List**: every beer to bottle across those competitions, with its earliest bottle-by date, the bottles each competition needs, the bottles in stock and how many are left to fill.
+- **Shipping List**: each competition's beers with a box per bottle to tick as you pack, plus the total number of bottles.
+
 When it's sent, choose **Mark Shipped** under **More ▾**. If any of its beers aren't marked Shipped yet, the tracker asks whether to mark them too (OK marks the beers, Cancel marks only the competition). **Mark Judged** asks the same way. You can also set **In This Competition** to Shipped on each entry. Once an entry or its competition is marked shipped, its bottles leave stock and are no longer reserved.
 
 ## 6. Record results
