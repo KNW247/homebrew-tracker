@@ -25,6 +25,8 @@ Click **+ Competition**.
 
 If you decide not to enter a competition, delete it. There is no "skipped" status.
 
+Each competition card has **+ Add Beers** and **Edit**. Everything else is under **More ▾**: Mark Shipped, Mark Judged, Auto Status, the printable lists, Remove All Beers and Delete Competition.
+
 ## 3. Add your beers
 
 Click **+ Beer**, or **+ Add Beers** on a competition card.
@@ -74,7 +76,12 @@ When the judging date has passed and a competition was never marked shipped, it 
 
 ## 5. Ship your entries
 
-Click **Mark Shipped** on the competition card, or set **In This Competition** to Shipped on each entry. Once an entry or its competition is marked shipped, its bottles leave stock and are no longer reserved.
+Two printable checklists help on bottling and shipping day. Open **More ▾** on the competition card and choose **Bottling list** or **Packing list**, then click **Print**.
+
+- The **bottling list** shows each beer with its batch number, style, bottles to fill (from Bottles Required) and bottles in stock, with the package and ship dates.
+- The **packing list** (a drop-off list for drop-off competitions) has a Packed and a Labeled box for each beer, the deadline, whether you've entered and paid, and steps such as the tracking number. Your profile name and address print as the return address.
+
+When it's sent, choose **Mark Shipped** under **More ▾**, or set **In This Competition** to Shipped on each entry. Once an entry or its competition is marked shipped, its bottles leave stock and are no longer reserved.
 
 ## 6. Record results
 
@@ -107,8 +114,11 @@ To see the dates in your own calendar app, open **Export / Backup** and copy the
 
 **Export / Backup** offers a full ZIP backup (database, JSON and score sheets), a JSON export and a CSV of all entries. Download a ZIP backup before updating the app.
 
+To restore, open **Export / Backup**, choose a .zip backup or a .json export under **Restore**, and click **Restore**. Everything in the tracker is replaced by the backup. Your data from just before is kept in the data folder as `before-restore-<date>-<time>.db`, so a restore by mistake can be undone. A ZIP brings back score sheet files too; a JSON export has no files, so its score sheets come back only if their files are still in the uploads folder.
+
 ## Tips
 
 - Use the search box and filters to narrow any tab. **Clear** resets them.
 - The − / + button left of a competition's name minimizes its card. The browser remembers it.
 - ◐ switches between dark and light themes.
+- Money amounts (fees, shipping, money spent, cost per medal) are hidden behind grey spoiler boxes. Click any of them to show all costs, and click one again to hide them. They're hidden again each time you open the app.

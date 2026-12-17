@@ -65,6 +65,13 @@
     profileForm: document.getElementById("profileForm"),
     icsUrl: document.getElementById("icsUrl"),
     btnCopyIcs: document.getElementById("btnCopyIcs"),
+    restoreFile: document.getElementById("restoreFile"),
+    restoreFileName: document.getElementById("restoreFileName"),
+    btnRestore: document.getElementById("btnRestore"),
+    printModal: document.getElementById("printModal"),
+    printModalTitle: document.getElementById("printModalTitle"),
+    printBody: document.getElementById("printBody"),
+    btnPrintList: document.getElementById("btnPrintList"),
     filterSearch: document.getElementById("filterSearch"),
     filterCompStatus: document.getElementById("filterCompStatus"),
     filterEntryStatus: document.getElementById("filterEntryStatus"),
@@ -262,6 +269,16 @@
     return `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
   }
 
+  // Costs are hidden behind a spoiler until clicked. Clicking any cost shows them all;
+  // clicking one again hides them. Every page load starts hidden.
+  function costHtml(text) {
+    return `<span class="cost-spoiler" role="button" tabindex="0" title="Cost: click to show or hide costs">${escapeHtml(text)}</span>`;
+  }
+
+  function setCostsShown(shown) {
+    document.body.classList.toggle("costs-hidden", !shown);
+  }
+
   function numOrNull(value) {
     return value === "" || value === null || value === undefined ? null : Number(value);
   }
@@ -434,7 +451,7 @@
           <button class="reminder-chip" type="button" data-focus-comp="${c.id}">
             <span class="badge badge-pack-ship">Not Paid</span>
             <span>${escapeHtml(c.name)}</span>
-            ${c.fees_total !== null ? `<span class="muted-small">(${escapeHtml(formatMoney(c.fees_total))})</span>` : ""}
+            ${c.fees_total !== null ? `<span class="muted-small">(${costHtml(formatMoney(c.fees_total))})</span>` : ""}
           </button>`
       ),
     ];
@@ -638,23 +655,33 @@
           .filter(Boolean)
           .join("");
 
-        const statusButtons = `
-          ${
-            comp.manual_status !== "shipped" && comp.status !== "Shipped" && comp.status !== "Judged"
-              ? `<button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="shipped">Mark Shipped</button>`
-              : ""
-          }
-          ${
-            comp.manual_status !== "judged" && comp.status !== "Judged"
-              ? `<button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="judged">Mark Judged</button>`
-              : ""
-          }
-          ${
-            comp.manual_status !== "auto"
-              ? `<button class="btn btn-ghost btn-sm" type="button" data-action="set-comp-status" data-comp-id="${comp.id}" data-status="auto">Auto Status</button>`
-              : ""
-          }
-        `;
+        const menuItem = (action, label, extra = "", cls = "") =>
+          `<button class="menu-item${cls}" type="button" role="menuitem" data-action="${action}" data-comp-id="${comp.id}"${extra}>${label}</button>`;
+        const statusItems = [
+          comp.manual_status !== "shipped" && comp.status !== "Shipped" && comp.status !== "Judged"
+            ? menuItem("set-comp-status", "Mark Shipped", ' data-status="shipped"')
+            : "",
+          comp.manual_status !== "judged" && comp.status !== "Judged"
+            ? menuItem("set-comp-status", "Mark Judged", ' data-status="judged"')
+            : "",
+          comp.manual_status !== "auto"
+            ? menuItem("set-comp-status", "Auto Status", ' data-status="auto"', "")
+            : "",
+        ].join("");
+        const compMenu = `
+          <div class="menu-wrap">
+            <button class="btn btn-ghost btn-sm menu-btn" type="button" data-action="toggle-menu" aria-haspopup="menu"
+              aria-expanded="false" title="More actions">More ▾</button>
+            <div class="menu hidden" role="menu">
+              ${statusItems ? `<div class="menu-label">Status</div>${statusItems}<div class="menu-sep"></div>` : ""}
+              <div class="menu-label">Print</div>
+              ${menuItem("print-list", "Bottling list", ' data-list="bottling"')}
+              ${menuItem("print-list", "Packing list", ' data-list="packing"')}
+              <div class="menu-sep"></div>
+              ${comp.entry_count ? menuItem("remove-all-entries", "Remove All Beers") : ""}
+              ${menuItem("delete-comp", "Delete Competition", "", " menu-item-danger")}
+            </div>
+          </div>`;
 
         const entriesHtml = compEntries.length
           ? `
@@ -686,15 +713,16 @@
           <button class="flag-toggle${comp[flag] ? " is-on" : ""}" type="button" data-action="toggle-flag" data-flag="${flag}"
             data-comp-id="${comp.id}" aria-pressed="${comp[flag] ? "true" : "false"}"
             title="${comp[flag] ? `Marked ${label}. Click to clear.` : `Click to mark ${label}.`}">${comp[flag] ? "✓" : "○"} ${label}</button>`;
+        // Each piece is HTML: money amounts go behind the cost spoiler.
         const costBits = [];
         if (comp.entry_fee !== null && comp.entry_fee !== undefined) {
-          costBits.push(`Fee ${formatMoney(comp.entry_fee)}/entry${comp.entry_count ? ` · ${formatMoney(comp.fees_total)} total` : ""}`);
+          costBits.push(`Fee ${costHtml(formatMoney(comp.entry_fee))}/entry${comp.entry_count ? ` · ${costHtml(formatMoney(comp.fees_total))} total` : ""}`);
         }
         if (comp.bottles_per_entry !== null && comp.bottles_per_entry !== undefined) {
-          costBits.push(`${comp.bottles_per_entry} bottle${comp.bottles_per_entry === 1 ? "" : "s"}/entry${comp.entry_count ? ` · ${comp.bottles_total} total` : ""}`);
+          costBits.push(escapeHtml(`${comp.bottles_per_entry} bottle${comp.bottles_per_entry === 1 ? "" : "s"}/entry${comp.entry_count ? ` · ${comp.bottles_total} total` : ""}`));
         }
         if (comp.shipping_cost !== null && comp.shipping_cost !== undefined) {
-          costBits.push(`Shipping ${formatMoney(comp.shipping_cost)}`);
+          costBits.push(`Shipping ${costHtml(formatMoney(comp.shipping_cost))}`);
         }
         const deliveryLabel = formatDeliveryMethod(comp.delivery_method);
         const collapsed = isCompCollapsed(comp.id);
@@ -712,20 +740,14 @@
                   <span class="muted-small">${escapeHtml(formatCountdown(comp))}</span>
                 </div>
                 <div class="comp-flags">${flagBtn("entered", "Entered")}${flagBtn("paid", "Paid")}
-                  ${costBits.length ? `<span class="muted-small">${escapeHtml(costBits.join(" · "))}</span>` : ""}
+                  ${costBits.length ? `<span class="muted-small">${costBits.join(" · ")}</span>` : ""}
                 </div>
                 ${metaItems ? `<div class="comp-meta">${metaItems}</div>` : ""}
               </div>
               <div class="comp-actions">
-                ${statusButtons}
                 <button class="btn btn-secondary btn-sm" type="button" data-action="add-beers-for-comp" data-comp-id="${comp.id}">+ Add Beers</button>
-                ${
-                  comp.entry_count
-                    ? `<button class="btn btn-ghost btn-sm" type="button" data-action="remove-all-entries" data-comp-id="${comp.id}">Remove All Beers</button>`
-                    : ""
-                }
                 <button class="btn btn-ghost btn-sm" type="button" data-action="edit-comp" data-comp-id="${comp.id}">Edit</button>
-                <button class="btn btn-danger btn-sm" type="button" data-action="delete-comp" data-comp-id="${comp.id}">Delete</button>
+                ${compMenu}
               </div>
             </div>
             <div class="comp-dates-bar">
@@ -1232,16 +1254,17 @@
       ["Medals", m.medals, `${m.placings} placings incl. HM · ${m.bos} BOS`],
       ["Medal rate", fmtPct(m.medal_rate), `${m.judged_entries} judged entries`],
       ["Average score", fmtScore(m.average_score), `${m.scored_entries} scored`],
-      ["Spent", formatMoney(m.spent_total), `${formatMoney(m.fees_total)} fees · ${formatMoney(m.shipping_total)} shipping`],
-      ["Cost per medal", m.cost_per_medal === null ? "—" : formatMoney(m.cost_per_medal), "fees + shipping ÷ medals"],
+      ["Spent", formatMoney(m.spent_total), `${formatMoney(m.fees_total)} fees · ${formatMoney(m.shipping_total)} shipping`, true],
+      ["Cost per medal", m.cost_per_medal === null ? "—" : formatMoney(m.cost_per_medal), "fees + shipping ÷ medals", true],
     ];
     els.mainContent.innerHTML = `
       <div class="results-wrap">
         <section class="summary-grid results-tiles">
           ${tiles
             .map(
-              ([label, value, sub]) => `<article class="stat-card"><div class="stat-label">${escapeHtml(label)}</div>
-                <div class="stat-value">${escapeHtml(String(value))}</div><div class="stat-sub">${escapeHtml(sub)}</div></article>`
+              ([label, value, sub, isCost]) => `<article class="stat-card"><div class="stat-label">${escapeHtml(label)}</div>
+                <div class="stat-value">${isCost ? costHtml(String(value)) : escapeHtml(String(value))}</div>
+                <div class="stat-sub">${isCost ? costHtml(sub) : escapeHtml(sub)}</div></article>`
             )
             .join("")}
         </section>
@@ -1809,6 +1832,159 @@
     showToast("Score sheet deleted.");
   }
 
+  // ---- Printable bottling and packing lists ----
+  function printListHtml(kind, comp) {
+    const entries = state.entries
+      .filter((e) => e.competition_id === comp.id)
+      .sort((a, b) => String(a.beer_name).localeCompare(String(b.beer_name)));
+    const beerMap = new Map(state.beers.map((b) => [b.id, b]));
+    const perEntry = comp.bottles_per_entry;
+    const hasPer = perEntry !== null && perEntry !== undefined;
+    const isDropoff = comp.delivery_method === "dropoff";
+    const box = '<span class="print-box" aria-hidden="true"></span>';
+    const blank = '<span class="print-blank"></span>';
+    const total = hasPer ? perEntry * entries.length : null;
+    const facts = (pairs) =>
+      `<dl class="print-facts">${pairs
+        .filter(([, v]) => v)
+        .map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`)
+        .join("")}</dl>`;
+    const checklist = (items) =>
+      `<ul class="print-checklist">${items.map((t) => `<li>${box}<span>${t}</span></li>`).join("")}</ul>`;
+    const noEntries = `<p class="print-empty">No beers are entered in this competition yet.</p>`;
+
+    if (kind === "bottling") {
+      const rows = entries
+        .map((e) => {
+          const beer = beerMap.get(e.beer_id) || {};
+          const stock = beer.bottles_left === null || beer.bottles_left === undefined ? "—" : String(beer.bottles_left);
+          return `<tr><td class="print-check">${box}</td><td><strong>${escapeHtml(e.beer_name)}</strong></td>
+            <td>${escapeHtml(beer.batch_number || "") || "—"}</td><td>${escapeHtml(e.bjcp_style) || "—"}</td>
+            <td class="num">${hasPer ? perEntry : blank}</td><td class="num">${escapeHtml(stock)}</td></tr>`;
+        })
+        .join("");
+      return `
+        <h1>Bottling list</h1>
+        <h2>${escapeHtml(comp.name)}</h2>
+        ${facts([
+          ["Package/Bottle by", formatDate(comp.prep_date)],
+          [isDropoff ? "Drop off by" : "Ship by", formatDate(comp.target_ship_date)],
+          [isDropoff ? "Drop-off deadline" : "Shipping deadline", formatDate(comp.shipping_deadline)],
+          ["Bottles per entry", hasPer ? String(perEntry) : "not set"],
+        ])}
+        ${
+          entries.length
+            ? `<table class="print-table">
+                <thead><tr><th></th><th>Beer</th><th>Batch</th><th>Style</th><th class="num">Bottles</th><th class="num">In stock</th></tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot><tr><td></td><td colspan="3">Total: ${entries.length} beer${entries.length === 1 ? "" : "s"}</td>
+                  <td class="num">${total === null ? blank : total}</td><td></td></tr></tfoot>
+              </table>`
+            : noEntries
+        }
+        ${checklist([
+          "Bottles cleaned and sanitized",
+          "Caps or closures ready, no printing or markings on bottles and caps",
+          "Bottles filled and capped",
+          "Packaged count updated on each beer in the tracker",
+        ])}
+        <div class="print-notes"><strong>Notes</strong></div>`;
+    }
+
+    const brewer = state.profile || {};
+    const rows = entries
+      .map(
+        (e) => `<tr><td class="print-check">${box}</td><td><strong>${escapeHtml(e.beer_name)}</strong></td>
+          <td>${escapeHtml(e.bjcp_style) || "—"}</td><td class="num">${hasPer ? perEntry : blank}</td>
+          <td class="print-check">${box}</td></tr>`
+      )
+      .join("");
+    const steps = [
+      "Entry labels or bottle ID forms printed and attached",
+      `Fees paid${comp.paid ? " (marked Paid)" : ""}`,
+      "Each bottle wrapped and bagged",
+    ];
+    if (!isDropoff) {
+      steps.push("Box padded, sealed and marked fragile");
+      steps.push(`Shipping label on the box`);
+      steps.push(`Tracking number ${blank}`);
+    }
+    steps.push(`Mark Shipped in the tracker`);
+    return `
+      <h1>${isDropoff ? "Drop-off list" : "Packing list"}</h1>
+      <h2>${escapeHtml(comp.name)}</h2>
+      ${facts([
+        ["Delivery", formatDeliveryMethod(comp.delivery_method)],
+        [isDropoff ? "Drop off by" : "Ship by", formatDate(comp.target_ship_date)],
+        [isDropoff ? "Drop-off deadline" : "Shipping deadline", formatDate(comp.shipping_deadline)],
+        ["Judging", comp.judging_date ? formatDate(comp.judging_date) : ""],
+        ["Organizer", comp.organizer || ""],
+        ["Location", comp.location || ""],
+        ["Entered", comp.entered ? "Yes" : "Not yet"],
+        ["Paid", comp.paid ? "Yes" : "Not yet"],
+      ])}
+      ${
+        entries.length
+          ? `<table class="print-table">
+              <thead><tr><th>Packed</th><th>Beer</th><th>Style</th><th class="num">Bottles</th><th>Labeled</th></tr></thead>
+              <tbody>${rows}</tbody>
+              <tfoot><tr><td></td><td colspan="2">Total: ${entries.length} entr${entries.length === 1 ? "y" : "ies"}</td>
+                <td class="num">${total === null ? blank : total}</td><td></td></tr></tfoot>
+            </table>`
+          : noEntries
+      }
+      ${checklist(steps)}
+      ${
+        brewer.name || brewer.address
+          ? `<div class="print-from"><strong>From</strong><div>${escapeHtml(brewer.name || "")}</div>
+              <div class="print-pre">${escapeHtml(brewer.address || "")}</div></div>`
+          : ""
+      }
+      ${comp.notes ? `<div class="print-from"><strong>Competition notes</strong><div class="print-pre">${escapeHtml(comp.notes)}</div></div>` : ""}`;
+  }
+
+  function openPrintList(kind, compId) {
+    const comp = state.competitions.find((c) => c.id === compId);
+    if (!comp) return;
+    els.printModalTitle.textContent = kind === "bottling" ? "Bottling List" : "Packing List";
+    els.printBody.innerHTML = printListHtml(kind, comp);
+    openModal(els.printModal);
+  }
+
+  // ---- "More" menu on competition cards ----
+  function closeMenus(except = null) {
+    for (const menu of document.querySelectorAll(".menu:not(.hidden)")) {
+      if (menu === except) continue;
+      menu.classList.add("hidden");
+      const btn = menu.parentElement.querySelector(".menu-btn");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function toggleMenu(btn) {
+    const menu = btn.parentElement.querySelector(".menu");
+    const opening = menu.classList.contains("hidden");
+    closeMenus(menu);
+    if (!opening) {
+      menu.classList.add("hidden");
+      btn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    // Fixed position, so the card's rounded clipping can't cut the menu off.
+    menu.classList.remove("hidden");
+    btn.setAttribute("aria-expanded", "true");
+    const r = btn.getBoundingClientRect();
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
+    const below = r.bottom + 4;
+    const top = below + mh > window.innerHeight - 8 && r.top - mh - 4 > 8 ? r.top - mh - 4 : below;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    const first = menu.querySelector(".menu-item");
+    if (first) first.focus();
+  }
+
   function bindEvents() {
     // Theme init & toggle
     const savedTheme = localStorage.getItem("hb_theme") || "dark";
@@ -1955,6 +2131,73 @@
       openModal(els.backupModal);
     });
     els.btnCopyIcs.addEventListener("click", () => copyText(els.icsUrl.textContent, "Calendar link copied."));
+
+    // Restore from a backup
+    els.restoreFile.addEventListener("change", () => {
+      const file = els.restoreFile.files[0];
+      els.restoreFileName.textContent = file ? `Chosen: ${file.name} (${formatBytes(file.size)})` : "";
+      els.btnRestore.disabled = !file;
+    });
+    els.btnRestore.addEventListener("click", async () => {
+      const file = els.restoreFile.files[0];
+      if (!file) return;
+      const ok = window.confirm(
+        `Restore from ${file.name}?\n\nEverything in the tracker now is replaced by what is in this backup. ` +
+          "A copy of your current data is saved first in the data folder."
+      );
+      if (!ok) return;
+      const form = new FormData();
+      form.append("file", file);
+      els.btnRestore.disabled = true;
+      els.btnRestore.textContent = "Restoring…";
+      try {
+        const res = await apiRequest("/api/restore", { method: "POST", body: form });
+        closeModal(els.backupModal);
+        await loadDashboard();
+        const sheets = res.score_sheet_files ? `, ${res.score_sheet_files} score sheet files` : "";
+        showToast(
+          `Restored ${res.competitions} competitions, ${res.beers} beers and ${res.entries} entries${sheets}.` +
+            (res.previous_copy ? ` Old data saved as ${res.previous_copy}.` : "")
+        );
+      } catch (err) {
+        showToast(`Restore failed: ${err.message}`, true);
+      } finally {
+        els.btnRestore.textContent = "Restore";
+        els.restoreFile.value = "";
+        els.restoreFileName.textContent = "";
+        els.btnRestore.disabled = true;
+      }
+    });
+
+    // Printable lists
+    els.btnPrintList.addEventListener("click", () => {
+      document.body.classList.add("printing");
+      window.print();
+    });
+    window.addEventListener("afterprint", () => document.body.classList.remove("printing"));
+
+    // Cost spoilers: a click (or Enter/Space) on any cost shows or hides them all. Capture
+    // phase, so a cost inside a button (a reminder chip) doesn't also trigger the button.
+    setCostsShown(false);
+    const toggleCosts = (e) => {
+      if (!e.target.closest || !e.target.closest(".cost-spoiler")) return;
+      if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCostsShown(document.body.classList.contains("costs-hidden"));
+    };
+    document.addEventListener("click", toggleCosts, true);
+    document.addEventListener("keydown", toggleCosts, true);
+
+    // Close an open "More" menu on an outside click, Escape, scroll or resize.
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".menu-wrap")) closeMenus();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMenus();
+    });
+    window.addEventListener("scroll", () => closeMenus(), { passive: true });
+    window.addEventListener("resize", () => closeMenus());
 
     // Category and BOS place choices
     // Honorable mentions are only a Best of Show placing.
@@ -2313,6 +2556,7 @@
       const compId = Number(btn.getAttribute("data-comp-id"));
       const entryId = Number(btn.getAttribute("data-entry-id"));
       const sheetId = Number(btn.getAttribute("data-sheet-id"));
+      if (action !== "toggle-menu") closeMenus();
 
       try {
         if (action === "cal-prev") {
@@ -2322,6 +2566,12 @@
         } else if (action === "cal-today") {
           state.calendarMonth = "";
           renderAll();
+        } else if (action === "toggle-menu") {
+          toggleMenu(btn);
+          return;
+        } else if (action === "print-list") {
+          closeMenus();
+          openPrintList(btn.getAttribute("data-list"), compId);
         } else if (action === "toggle-comp") {
           setCompCollapsed(compId, !isCompCollapsed(compId));
         } else if (action === "delete-all-beers") {
