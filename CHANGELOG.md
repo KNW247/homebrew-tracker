@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1 (2026-12-19)
+
+### Changed
+
+- `compose.yml` replaces `docker-compose.yml` and `docker-compose.example.yml`; it runs the published image, so `docker compose up -d` works without `-f`.
+- README: Docker install only pulls the published image; update and build-it-yourself steps removed (a build note stays for developers).
+- README: the install-without-Docker (start script) instructions are removed; Docker is the supported install.
+- README: a Releasing section explaining how a release publishes the Docker image, and a note that GitHub Actions runs the tests and builds both platforms on every pull request.
+- README: all screenshots retaken on 1.6.1.
+
 ## 1.6.0 (2026-12-19)
 
 ### Added
