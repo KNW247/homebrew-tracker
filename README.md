@@ -64,7 +64,7 @@ See the [user guide](app/docs/user-guide.md) for how to use the tracker day to d
 
 - **Backend:** Python 3.12, FastAPI, Uvicorn, standard-library `sqlite3` (rollback journal with the `unix-dotfile` VFS, so the database can live on a CIFS/NFS share)
 - **Frontend:** Vanilla HTML/CSS/JS (zero build step, zero external CDN dependencies)
-- **Container:** Docker + Docker Compose (`python:3.12-slim`)
+- **Container:** Docker + Docker Compose (`python:3.12-slim`), published to GitHub Container Registry for amd64 and arm64 with [OCI image labels](https://github.com/opencontainers/image-spec/blob/main/annotations.md)
 
 ## Data Model (SQLite)
 
@@ -86,7 +86,9 @@ Either way, your data lives in two folders next to the app: `data/` (the SQLite 
 
 ### Get the code
 
-Download the repository from GitHub (the green **Code** button, then **Download ZIP**) and unzip it somewhere you'll keep it, such as your Documents folder. Or, with git:
+**With Docker you can skip this:** the app comes as a ready-made image, and you only need two small files (see the next section).
+
+To run it without Docker, or to build the Docker image yourself, download the repository from GitHub (the green **Code** button, then **Download ZIP**) and unzip it somewhere you'll keep it, such as your Documents folder. Or, with git:
 
 ```bash
 git clone https://github.com/nicatempleton/homebrew-tracker.git
@@ -95,24 +97,35 @@ cd homebrew-tracker
 
 ### Install with Docker
 
+A ready-made image is published for every release at `ghcr.io/nicatempleton/homebrew-tracker`, for regular PCs and servers (amd64) and ARM machines such as a Raspberry Pi 4 or 5 or an Apple Silicon Mac (arm64). Docker picks the right one.
+
 1. Install Docker:
    - **Mac or Windows:** [Docker Desktop](https://www.docker.com/products/docker-desktop/). Start it once and leave it running.
    - **Linux:** [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin (`docker compose version` should print a version).
-2. Open a terminal (Terminal on Mac, PowerShell on Windows) in the `homebrew-tracker` folder.
-3. Copy the settings file and edit it if you like (see [Settings](#settings) below):
+2. Make a folder for the app, such as `homebrew-tracker` in your Documents folder, and save these two files into it (right-click each link, then **Save Link As**). If you cloned or downloaded the code, they're already there.
+   - [`docker-compose.example.yml`](https://raw.githubusercontent.com/nicatempleton/homebrew-tracker/main/docker-compose.example.yml)
+   - [`.env.example`](https://raw.githubusercontent.com/nicatempleton/homebrew-tracker/main/.env.example)
+
+   Or from a terminal in that folder:
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/nicatempleton/homebrew-tracker/main/docker-compose.example.yml
+   curl -fsSLO https://raw.githubusercontent.com/nicatempleton/homebrew-tracker/main/.env.example
+   ```
+3. Open a terminal (Terminal on Mac, PowerShell on Windows) in that folder.
+4. Copy the settings file and edit it if you like (see [Settings](#settings) below):
    - Mac/Linux: `cp .env.example .env`
    - Windows PowerShell: `Copy-Item .env.example .env`
-4. **Linux only:** create the data folders yourself, owned by your user, and put your IDs in `.env`. If Docker creates them it makes them owned by root and the app can't write to them.
+5. **Linux only:** create the data folders yourself, owned by your user, and put your IDs in `.env`. If Docker creates them it makes them owned by root and the app can't write to them.
    ```bash
    mkdir -p data uploads
    id -u   # put this number in .env as PUID
    id -g   # put this number in .env as PGID
    ```
-5. Build and start it:
+6. Download and start it:
    ```bash
-   docker compose -f docker-compose.example.yml up -d --build
+   docker compose -f docker-compose.example.yml up -d
    ```
-6. Open <http://localhost:9999> in your browser. From another device on your network, use the computer's IP address instead of `localhost`.
+7. Open <http://localhost:9999> in your browser. From another device on your network, use the computer's IP address instead of `localhost`.
 
 [`docker-compose.example.yml`](docker-compose.example.yml) keeps the database in `./data` and score sheets in `./uploads`, next to the compose file. To drop the `-f docker-compose.example.yml` from every command, uncomment `COMPOSE_FILE=docker-compose.example.yml` in `.env`.
 
@@ -121,7 +134,24 @@ Useful commands (add `-f docker-compose.example.yml` unless you set `COMPOSE_FIL
 - `docker compose logs -f` shows the app's log.
 - `docker compose down` stops it. It starts again on its own after a reboot until you stop it.
 
-**Updating:** get the new code (`git pull`, or download the ZIP again and copy it over the old folder, keeping `data/`, `uploads/` and `.env`), then run the `up -d --build` command again.
+**Updating:** download the new image, then restart the app on it. Your `data/`, `uploads/` and `.env` are kept.
+
+```bash
+docker compose -f docker-compose.example.yml pull
+docker compose -f docker-compose.example.yml up -d
+```
+
+To stay on one version instead of the newest, set `IMAGE_TAG` in `.env` (for example `1.6.0`, or `1.6` to get only fixes for 1.6).
+
+**Without Compose:** the same app runs with a single command. On Linux, add `--user "$(id -u):$(id -g)"` after creating the folders as in step 5.
+
+```bash
+docker run -d --name homebrew-tracker --restart unless-stopped -p 9999:8080 \
+  -e TZ=America/Los_Angeles -v "$PWD/data:/app/data" -v "$PWD/uploads:/app/uploads" \
+  ghcr.io/nicatempleton/homebrew-tracker:latest
+```
+
+**Build it yourself:** with the code downloaded, open `docker-compose.example.yml`, comment out the `image:` line, uncomment `build: .`, and start it with `docker compose -f docker-compose.example.yml up -d --build`. Run the same command again after getting new code.
 
 #### Settings
 
@@ -134,6 +164,7 @@ Set these in `.env`. All of them are optional.
 | `MAX_UPLOAD_MB` | `15` | Largest score sheet you can upload, in megabytes. |
 | `PUID` / `PGID` | `1000` / `1000` | User and group the app runs as inside the container. On Linux they must own `data/` and `uploads/`, or the app can't write its database and uploads; set them from `id -u` and `id -g`, or run `sudo chown -R 1000:1000 data uploads`. Docker Desktop on Mac and Windows maps file ownership for you, so the default works there. |
 | `SQLITE_VFS` | `unix-dotfile` | How SQLite locks the database. The default also works when `data/` is on a network share (SMB/CIFS/NFS). Leave it alone unless you know you need something else. |
+| `IMAGE_TAG` | `latest` | Which published version of the app to run with `docker-compose.example.yml`. `latest` is the newest release; set `1.6.0` to stay on exactly that version, or `1.6` to get only its fixes. |
 
 ### Install without Docker
 

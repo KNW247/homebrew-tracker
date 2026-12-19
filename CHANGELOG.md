@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0 (2026-12-19)
+
+### Added
+
+- **Ready-made Docker image.** Every release is now published to the GitHub Container Registry as `ghcr.io/nicatempleton/homebrew-tracker`, for amd64 and arm64 (Raspberry Pi 4/5, Apple Silicon). Tags: the exact version (`1.6.0`), the minor version (`1.6`), the major version (`1`) and `latest`. You no longer need to download the code or build anything to run the app with Docker.
+- **OCI image labels.** The image carries the standard `org.opencontainers.image.*` labels: title, description, authors, source, documentation, license, version, commit and build date. The license text is included at `/app/LICENSE`.
+- A GitHub Actions workflow (`.github/workflows/docker-image.yml`) runs the tests and builds both platforms on every pull request, and publishes the image when a release tag is pushed. It stops a release whose tag doesn't match the app's version.
+- `IMAGE_TAG` setting in `.env` to stay on one version.
+
+### Changed
+
+- `docker-compose.example.yml` runs the published image instead of building it. Start it with `up -d`, and update with `pull` then `up -d`. Building from the source code is still one commented line away.
+- README: Docker install no longer needs the code, plus update steps, a `docker run` one-liner and how to build it yourself.
+- The image declares `/app/data` and `/app/uploads` as volumes.
+
 ## 1.5.0 (2026-12-19)
 
 ### Added
