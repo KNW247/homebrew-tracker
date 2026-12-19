@@ -77,12 +77,7 @@ See the [user guide](app/docs/user-guide.md) for how to use the tracker day to d
 
 ## Installing
 
-There are two ways to run Homebrew Tracker on Mac, Windows or Linux:
-
-- **[With Docker](#install-with-docker)**, if you already use Docker or want the app to run in the background on a server or NAS.
-- **[Without Docker](#install-without-docker)**, if you'd rather not learn Docker. You install Python once and double-click a start script.
-
-Either way, your data lives in two folders next to the app: `data/` (the SQLite database, `homebrew.db`) and `uploads/` (score sheets). Those two folders are everything you need to back up.
+Homebrew Tracker runs with Docker on Mac, Windows or Linux, including on a server or NAS. Your data lives in two folders next to `compose.yml`: `data/` (the SQLite database, `homebrew.db`) and `uploads/` (score sheets). Those two folders are everything you need to back up.
 
 ### Install with Docker
 
@@ -144,42 +139,10 @@ Set these in `.env`. All of them are optional.
 | `SQLITE_VFS` | `unix-dotfile` | How SQLite locks the database. The default also works when `data/` is on a network share (SMB/CIFS/NFS). Leave it alone unless you know you need something else. |
 | `IMAGE_TAG` | `latest` | Which published version of the app to run. `latest` is the newest release. |
 
-### Install without Docker
-
-You need Python 3.12 or newer (3.10 and 3.11 also work). The start script does the rest: the first time it creates a private Python environment in a `.venv` folder and installs what the app needs, which takes a minute and needs internet. After that it starts in a few seconds.
-
-#### 1. Get the code
-
-Download the repository from GitHub (the green **Code** button, then **Download ZIP**) and unzip it somewhere you'll keep it, such as your Documents folder. Or, with git:
-
-```bash
-git clone https://github.com/nicatempleton/homebrew-tracker.git
-cd homebrew-tracker
-```
-
-#### 2. Install Python
-
-- **Windows:** download the installer from [python.org/downloads](https://www.python.org/downloads/). On the first screen, tick **Add python.exe to PATH**, then choose **Install Now**.
-- **Mac:** download the macOS installer from [python.org/downloads](https://www.python.org/downloads/) and run it. (The `python3` that comes with macOS may be too old. If you use Homebrew, `brew install python` works too.)
-- **Linux:** most distributions already have Python 3. Make sure the venv module is there:
-  - Debian/Ubuntu/Mint: `sudo apt install python3 python3-venv`
-  - Fedora: `sudo dnf install python3`
-  - Arch: `sudo pacman -S python`
-
-#### 3. Start the app
-
-- **Windows:** open the `homebrew-tracker` folder and double-click **`start.bat`**. If Windows shows "Windows protected your PC", choose **More info**, then **Run anyway**.
-- **Mac:** open **Terminal** (in Applications → Utilities), type `sh ` (with a space after it), drag **`start.sh`** from the `homebrew-tracker` folder into the Terminal window, and press Return.
-- **Linux:** in a terminal, run `sh start.sh` from the `homebrew-tracker` folder.
-
-The script opens <http://localhost:9999> in your browser when the app is ready. If it doesn't, open that address yourself. Leave the window open while you use the app; close it or press **Ctrl+C** to stop. Next time, start it the same way.
-
-To change the port, time zone or upload limit, open the start script in a text editor and change the values in the **Settings you can change** block at the top. The Mac/Linux script uses your computer's time zone; on Windows, set `TZ` there to your [time zone name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). The app only accepts connections from the same computer unless you set `HOST` to `0.0.0.0`.
-
-#### Backups
+### Backups
 
 - In the app, choose **Export / Backup**, then **Full ZIP Backup**. It downloads a ZIP with the database, a JSON export and every uploaded score sheet. Keep a copy somewhere other than this computer.
-- Or stop the app and copy the `data` and `uploads` folders.
+- Or stop the app (`docker compose down`) and copy the `data` and `uploads` folders.
 
 ## Importing a Competition
 
