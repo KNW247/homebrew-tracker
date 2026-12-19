@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from app import __version__ as APP_VERSION
 from app import db
 from app.config import Settings, load_settings
 from app.calendar_feed import build_calendar
@@ -439,7 +440,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         db.init_db(settings.db_path, settings.sqlite_vfs)
         yield
 
-    application = FastAPI(title="Homebrew Competition Tracker", version="1.2.0", lifespan=lifespan)
+    application = FastAPI(title="Homebrew Competition Tracker", version=APP_VERSION, lifespan=lifespan)
     application.state.settings = settings
 
     def _find(items: list[dict[str, Any]], item_id: int, what: str) -> dict[str, Any]:
@@ -473,6 +474,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
+            "version": APP_VERSION,
             "today": settings.today().isoformat(),
             "timezone": settings.timezone,
             "max_upload_mb": settings.max_upload_mb,
@@ -480,7 +482,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @application.get("/api/dashboard")
     def get_dashboard() -> dict[str, Any]:
-        return _load_full_state(settings)
+        return {**_load_full_state(settings), "version": APP_VERSION}
 
     @application.get("/api/competitions")
     def list_competitions() -> list[dict[str, Any]]:

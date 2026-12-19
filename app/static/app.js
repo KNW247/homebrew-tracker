@@ -32,6 +32,7 @@
 
   const els = {
     todayMeta: document.getElementById("todayMeta"),
+    footerVersion: document.getElementById("footerVersion"),
     reminderBanner: document.getElementById("reminderBanner"),
     statCompsTotal: document.getElementById("statCompsTotal"),
     statCompsDetail: document.getElementById("statCompsDetail"),
@@ -364,6 +365,10 @@
     state.metrics = data.metrics || null;
     state.profile = data.profile || {};
     els.todayMeta.textContent = `· Today: ${formatDate(state.today)} (${state.timezone})`;
+    if (data.version) {
+      els.footerVersion.textContent = `v${data.version}`;
+      els.footerVersion.href = `https://github.com/nicatempleton/homebrew-tracker/releases/tag/v${data.version}`;
+    }
     els.maxUploadLabel.textContent = String(state.maxUploadMb);
     renderAll();
   }

@@ -208,6 +208,18 @@ class TestApi(unittest.TestCase):
         res = self.client.post("/api/entries", json={"competition_id": self._comp()})
         self.assertEqual(res.status_code, 422)
 
+    def test_version_is_reported_for_the_footer(self) -> None:
+        from app import __version__
+
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(self.client.get("/api/health").json()["version"], __version__)
+        self.assertEqual(self.client.get("/api/dashboard").json()["version"], __version__)
+        self.assertEqual(self.client.get("/openapi.json").json()["info"]["version"], __version__)
+        page = self.client.get("/").text
+        self.assertIn('class="site-footer"', page)
+        self.assertIn("https://github.com/nicatempleton/homebrew-tracker", page)
+        self.assertIn("gpl-3.0", page)
+
     def test_page_and_assets_are_revalidated(self) -> None:
         for path in ("/", "/static/index.html", "/static/app.js"):
             res = self.client.get(path)
