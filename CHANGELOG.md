@@ -6,6 +6,8 @@
 
 - The repository's own `docker-compose.yml` runs the published image instead of building from the code, like the example file.
 - README: a Releasing section explaining how a release publishes the Docker image, and a note that GitHub Actions runs the tests and builds both platforms on every pull request.
+- README: all screenshots retaken on 1.6.1.
+- User guide: how to update to a new version, with the Docker pull and up -d steps.
 
 ## 1.6.0 (2026-12-19)
 

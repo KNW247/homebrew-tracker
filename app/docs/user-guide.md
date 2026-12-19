@@ -153,4 +153,6 @@ The footer at the bottom of every page shows which version of the tracker you're
 - **What's new**: the changelog, with every version's changes.
 - **Help**: this guide.
 
+To update to a new version, follow **Updating** in the README's Installing section. With Docker that's two commands, `docker compose pull` and `docker compose up -d`; your data stays where it is. The footer shows the new version once it's running.
+
 The tracker is free software under the GPL-3.0 license.
