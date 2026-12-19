@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Archived competitions.** A judged competition is archived on its own 14 days after judging once every beer in it has a score or placing. One still missing results stays until you archive it. **Archive** and **Unarchive** in a competition's **More ▾** menu set it by hand. Archived competitions are hidden from the Competitions tab and the competition pickers, but their results still count on the Results tab and in the calendar. **Show archived** on the Competitions tab lists them. Adding a beer to a competition brings it back.
+- **Archived competitions.** A judged competition is archived on its own 14 days after judging once every beer in it has a score or placing. One still missing results stays until you archive it. **Archive** and **Unarchive** in a competition's **More ▾** menu set it by hand. Archived competitions are hidden from the Competitions tab and the competition pickers, but their results still count on the Results tab and in the calendar. **Show archived** on the Competitions tab lists them after your open competitions, grouped by year with the newest first. Each year shows its competitions, entries and medals, and folds shut with a click. Adding a beer to a competition brings it back.
 - `PUT /api/competitions/{id}/archive` with `{"mode": "archived" | "active" | "auto"}`. Competitions in the API now include `archived`, `archive_reason` and `archive_mode`.
 
 ### Changed

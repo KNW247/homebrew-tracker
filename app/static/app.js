@@ -664,8 +664,7 @@
         <span class="muted-small">${filteredComps.length} competition${filteredComps.length === 1 ? "" : "s"}</span>
         ${archivedToggle}
       </div>`;
-    els.mainContent.innerHTML = (archivedCount ? listBar : "") + filteredComps
-      .map((comp) => {
+    const cardHtml = (comp) => {
         const compEntries = entriesByComp.get(comp.id) || [];
         const link = safeUrl(comp.website_url);
         const avgLabel = comp.avg_score !== null ? `Avg ${Number(comp.avg_score).toFixed(1)}/50` : "";
@@ -807,8 +806,38 @@
             <div class="comp-entries">${entriesHtml}</div>
           </article>
         `;
-      })
-      .join("");
+    };
+
+    // Open competitions first, then archived ones under a heading for each year, newest first.
+    const openComps = filteredComps.filter((c) => !c.archived);
+    const byYear = new Map();
+    for (const comp of filteredComps.filter((c) => c.archived)) {
+      const year = compYear(comp);
+      if (!byYear.has(year)) byYear.set(year, []);
+      byYear.get(year).push(comp);
+    }
+    const yearSections = [...byYear.keys()].sort((a, b) => b.localeCompare(a)).map((year) => {
+      const comps = byYear.get(year);
+      const open = !collapsedArchiveYears.has(year);
+      const entries = comps.reduce((n, c) => n + (c.entry_count || 0), 0);
+      const medals = comps.reduce((n, c) => n + (c.medal_count || 0), 0);
+      return `
+        <section class="archive-year">
+          <button class="archive-year-head" type="button" data-action="toggle-archive-year" data-year="${escapeHtml(year)}"
+            aria-expanded="${open ? "true" : "false"}">
+            <span class="caret">${open ? "\u25BE" : "\u25B8"}</span>
+            <span class="archive-year-title">${escapeHtml(year)}</span>
+            <span class="muted-small">Archived · ${comps.length} competition${comps.length === 1 ? "" : "s"} · ${entries} entr${entries === 1 ? "y" : "ies"} · ${medals} medal${medals === 1 ? "" : "s"}</span>
+          </button>
+          ${open ? comps.map(cardHtml).join("") : ""}
+        </section>`;
+    });
+    els.mainContent.innerHTML = (archivedCount ? listBar : "") + openComps.map(cardHtml).join("") + yearSections.join("");
+  }
+
+  // The year an archived competition is filed under: its judging date, else its shipping deadline.
+  function compYear(comp) {
+    return String(comp.judging_date || comp.shipping_deadline || "").slice(0, 4) || "Undated";
   }
 
   function renderEntriesView(compMap) {
@@ -910,6 +939,12 @@
   // Competitions tab: archived competitions, shown or hidden the same way.
   const SHOW_ARCHIVED_COMPS_KEY = "hb_show_archived_comps";
   let showArchivedComps = loadStored(SHOW_ARCHIVED_COMPS_KEY, false) === true;
+  // Years of archived competitions folded shut, remembered in this browser.
+  const COLLAPSED_ARCHIVE_YEARS_KEY = "hb_collapsed_archive_years";
+  const collapsedArchiveYears = new Set((() => {
+    const v = loadStored(COLLAPSED_ARCHIVE_YEARS_KEY, []);
+    return Array.isArray(v) ? v.map(String) : [];
+  })());
   const COMP_ARCHIVE_REASONS = {
     manual: "Archived by hand",
     results: "Archived: every beer has a result, and judging was 14+ days ago",
@@ -3035,6 +3070,12 @@
         } else if (action === "toggle-show-archived-comps") {
           showArchivedComps = btn.checked;
           saveStored(SHOW_ARCHIVED_COMPS_KEY, showArchivedComps);
+          renderAll();
+        } else if (action === "toggle-archive-year") {
+          const year = btn.getAttribute("data-year");
+          if (collapsedArchiveYears.has(year)) collapsedArchiveYears.delete(year);
+          else collapsedArchiveYears.add(year);
+          saveStored(COLLAPSED_ARCHIVE_YEARS_KEY, [...collapsedArchiveYears]);
           renderAll();
         } else if (action === "archive-comp" || action === "unarchive-comp") {
           const archive = action === "archive-comp";
