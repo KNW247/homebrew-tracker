@@ -127,3 +127,14 @@ To restore, open **Export / Backup**, choose a .zip backup or a .json export und
 - The − / + button left of a competition's name minimizes its card. The browser remembers it.
 - ◐ switches between dark and light themes.
 - Money amounts (fees, shipping, money spent, cost per medal) are hidden behind grey spoiler boxes. Click any of them to show all costs, and click one again to hide them. They're hidden again each time you open the app.
+
+## Version, help and feedback
+
+The footer at the bottom of every page shows which version of the tracker you're running. Click the version number to read that release's notes on GitHub. The footer also links to:
+
+- **Source on GitHub**: the project's code, README and install instructions.
+- **Report a bug or request a feature**: the GitHub issue tracker. Saying which version you run helps.
+- **What's new**: the changelog, with every version's changes.
+- **Help**: this guide.
+
+The tracker is free software under the GPL-3.0 license.
