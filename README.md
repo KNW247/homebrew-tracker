@@ -33,7 +33,7 @@ All data shown is made up.
 
 **Beers:** every saved beer with its batch number, the competitions it's entered in, its bottle inventory or brew-by date, and its best score.
 
-![Beers tab with bottle inventory](docs/screenshots/beers.png)
+![Beers tab with batches grouped by beer, an archived batch and bottle inventory](docs/screenshots/beers.png)
 
 **All Entries:** every beer in every competition, with scores, category and Best of Show places, and score sheets.
 
