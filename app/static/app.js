@@ -912,7 +912,7 @@
   let showArchivedComps = loadStored(SHOW_ARCHIVED_COMPS_KEY, false) === true;
   const COMP_ARCHIVE_REASONS = {
     manual: "Archived by hand",
-    results: "Archived: judged, and every beer has a score or placing",
+    results: "Archived: every beer has a result, and judging was 14+ days ago",
     judged: "Archived: judged over 30 days ago",
   };
 

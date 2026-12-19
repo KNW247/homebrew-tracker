@@ -19,7 +19,9 @@ SCORE_SECTIONS = {"aroma": 12, "appearance": 3, "flavor": 20, "mouthfeel": 5, "o
 # A competition still not marked Shipped this many days after its deadline, with no judging
 # date, is treated as past judging.
 FOLLOWUP_DAYS_WITHOUT_JUDGING_DATE = 14
-# A judged competition still waiting on scores is archived this many days after judging.
+# A judged competition with every result in is archived this many days after judging...
+COMPETITION_ARCHIVE_SCORED_DAYS = 14
+# ...and one still waiting on results this many days after judging.
 COMPETITION_ARCHIVE_DAYS = 30
 COMPETITION_BADGES = ("Prep Soon", "Pack & Ship", "Shipped", "Judged", "Overdue", "Upcoming")
 
@@ -210,19 +212,22 @@ def competition_archive_state(comp: dict[str, Any], entries: list[dict[str, Any]
                               today: date) -> dict[str, Any]:
     """Whether a competition is archived, and why. ``comp`` has its computed status.
 
-    A competition set by hand stays as set. Otherwise a judged competition is archived once
-    every entry has a score or a placing, or COMPETITION_ARCHIVE_DAYS after judging (the
-    shipping deadline when there is no judging date), so it stays in view while results come in.
+    A competition set by hand stays as set. Otherwise a judged competition is archived
+    COMPETITION_ARCHIVE_SCORED_DAYS after judging once every entry has a score or a placing,
+    or COMPETITION_ARCHIVE_DAYS after judging if results are still missing. Days count from
+    the judging date, or the shipping deadline when there is none.
     """
     mode = comp.get("archive_mode") or "auto"
     if mode == "archived":
         return {"archived": True, "archive_reason": "manual"}
     if mode == "active" or comp.get("status") != "Judged":
         return {"archived": False, "archive_reason": ""}
-    if entries and all(e.get("score") is not None or has_placing(e) for e in entries):
-        return {"archived": True, "archive_reason": "results"}
     judged_on = parse_iso_date(comp.get("judging_date")) or parse_iso_date(comp.get("shipping_deadline"))
-    if judged_on is not None and (today - judged_on).days >= COMPETITION_ARCHIVE_DAYS:
+    days = (today - judged_on).days if judged_on is not None else 0
+    scored = bool(entries) and all(e.get("score") is not None or has_placing(e) for e in entries)
+    if scored and days >= COMPETITION_ARCHIVE_SCORED_DAYS:
+        return {"archived": True, "archive_reason": "results"}
+    if days >= COMPETITION_ARCHIVE_DAYS:
         return {"archived": True, "archive_reason": "judged"}
     return {"archived": False, "archive_reason": ""}
 

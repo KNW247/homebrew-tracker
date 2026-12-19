@@ -6,7 +6,7 @@ Fast, lightweight web application for tracking homebrew beer competitions: packa
 
 - **Competitions** with shipping or drop-off deadlines, judging dates, package and ship reminders, Entered and Paid status, entry fees, bottles per entry and shipping cost. Paste a BCOE&M or Beer Awards Platform link to import one.
 - **Beers** saved once and entered in any number of competitions, each with a brewing status, a unique batch number and a brew-by date worked out from the earliest ship date and the style's ready time.
-- **Batches grouped by beer** on the Beers tab, one row per beer that opens to show each batch, and **archived beers**: once a beer's competitions are judged or its bottles are gone it leaves the Beers tab and pickers (its results stay), with Show archived and Unarchive. Judged competitions are archived the same way once their results are in.
+- **Batches grouped by beer** on the Beers tab, one row per beer that opens to show each batch, and **archived beers**: once a beer's competitions are judged or its bottles are gone it leaves the Beers tab and pickers (its results stay), with Show archived and Unarchive. Judged competitions are archived the same way, 14 days after judging once their results are in (30 days if not).
 - **Bottle inventory:** bottles in stock, reserved for upcoming competitions and free to enter, for each beer and in total.
 - **Scores and awards:** a score, a category place (1st to 3rd) and a separate Best of Show place (1st to 3rd, or an Honorable Mention ranked 1st to 3rd) for every entry, plus uploaded score sheets.
 - **BJCP breakdowns:** record each judge's aroma, appearance, flavor, mouthfeel and overall points, and use their average as the score.
