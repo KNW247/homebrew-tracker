@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 (unreleased)
+## 1.5.0 (2026-12-19)
 
 ### Added
 
@@ -10,6 +10,7 @@
 ### Changed
 
 - The database gains a `competitions.archive_mode` column, added automatically on start. Existing data is kept.
+- README: all screenshots retaken on 1.5.0. The Competitions tab screenshot shows archived competitions grouped by year.
 
 ## 1.4.1 (2026-12-19)
 

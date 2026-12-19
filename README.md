@@ -23,9 +23,9 @@ Fast, lightweight web application for tracking homebrew beer competitions: packa
 
 All data shown is made up.
 
-**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs (hidden until clicked) and entries. Status changes, printable lists and Delete are under **More ▾**. Cards can be minimized to just the dates, as the judged ones are here.
+**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs (hidden until clicked) and entries. Status changes, Archive, printable lists and Delete are under **More ▾**. Cards can be minimized to just the dates, as the judged ones are here. With **Show archived** ticked, archived competitions follow the open ones, grouped by year.
 
-![Competitions tab, dark theme](docs/screenshots/competitions.png)
+![Competitions tab, dark theme, with archived competitions grouped by year](docs/screenshots/competitions.png)
 
 **Results:** medals, costs, score trend, medals by beer, style and competition, BJCP section averages and batch comparison.
 
