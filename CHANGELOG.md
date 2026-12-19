@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 (2026-12-19)
+
+### Added
+
+- **Archived beers.** A beer is archived on its own once every competition it is in is judged, or once its counted bottles are gone with none still needed. **Archive** and **Unarchive** buttons set it by hand. Archived beers are hidden from the Beers tab and the beer pickers, but still count in Results and the batch comparison. **Show archived** on the Beers tab lists them. Entering a beer in a new competition brings it back.
+- **Batches grouped by beer.** On the Beers tab, batches with the same name share one row that opens to show each batch. The row totals entries, medals and bottles, and shows the best score.
+- `PUT /api/beers/{id}/archive` with `{"mode": "archived" | "active" | "auto"}`. Beers in the API now include `archived`, `archive_reason` and `archive_mode`.
+
+### Changed
+
+- The database gains a `beers.archive_mode` column, added automatically on start. Existing data is kept.
+
 ## 1.3.1 (2026-12-18)
 
 ### Changed
