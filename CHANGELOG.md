@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.2 (2026-12-19)
+
+### Changed
+
+- The developer notes (running the tests, building the image, releasing) moved from the README to a new CONTRIBUTING.md. The README is now only about running the app.
+- README: all screenshots retaken on 1.6.2.
+
+### Removed
+
+- `start.sh` and `start.bat`, the non-Docker start scripts. Docker is the supported install.
+
 ## 1.6.1 (2026-12-19)
 
 ### Changed
