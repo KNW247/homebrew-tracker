@@ -110,7 +110,7 @@ Open an entry with **Edit**.
 
 ### Archived competitions
 
-A judged competition is archived on its own 14 days after its judging date once every beer in it has a score or a placing, or 30 days after judging if results are still missing. Days count from the shipping deadline when there is no judging date. You can also choose **Archive** from a competition's **More ▾** menu at any time.
+A judged competition is archived on its own 14 days after its judging date once every beer in it has a score or a placing. A competition still missing results stays on the tab until its results are in, or until you archive it. Days count from the shipping deadline when there is no judging date. You can also choose **Archive** from a competition's **More ▾** menu at any time.
 
 Archived competitions are hidden from the Competitions tab and from the competition pickers (the entry form and **Enter in competitions** on a beer). Their scores and medals still count on the Results tab. Tick **Show archived** above the competition list to see them, and choose **Unarchive** from **More ▾** to bring one back. Adding a beer to a competition also brings it back.
 

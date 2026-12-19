@@ -30,12 +30,13 @@ class TestCompetitionArchiveRule(unittest.TestCase):
         # Every result in: archived 14 days after judging, not before.
         self.assertFalse(competition_archive_state(judged, scored, date(2027, 3, 5))["archived"])
         self.assertEqual(competition_archive_state(judged, scored, date(2027, 3, 6))["archive_reason"], "results")
-        # Judged but results still coming in: kept in view for 30 days after judging.
-        self.assertFalse(competition_archive_state(judged, waiting, TODAY)["archived"])
-        self.assertEqual(competition_archive_state(judged, waiting, date(2027, 3, 22))["archive_reason"], "judged")
+        # Results still missing: never archived on its own, however long ago judging was.
+        self.assertFalse(competition_archive_state(judged, waiting, date(2028, 1, 1))["archived"])
+        self.assertFalse(competition_archive_state(judged, [], date(2028, 1, 1))["archived"])
         # No judging date: counted from the shipping deadline.
-        no_date = {"status": "Judged", "judging_date": "", "shipping_deadline": "2027-01-15"}
-        self.assertEqual(competition_archive_state(no_date, [], TODAY)["archive_reason"], "judged")
+        no_date = {"status": "Judged", "judging_date": "", "shipping_deadline": "2027-02-14"}
+        self.assertEqual(competition_archive_state(no_date, scored, TODAY)["archive_reason"], "results")
+        self.assertFalse(competition_archive_state(no_date, scored, date(2027, 2, 27))["archived"])
         # Not judged yet: never archived on its own, even with scores.
         self.assertFalse(competition_archive_state({**judged, "status": "Shipped"}, scored, TODAY)["archived"])
         # Set by hand wins over the rule both ways.
@@ -68,8 +69,8 @@ class TestCompetitionArchiveApi(unittest.TestCase):
         self.assertFalse(self._comp(comp["id"])["archived"])
         self.client.patch(f"/api/competitions/{comp['id']}/status",
                           json={"manual_status": "judged", "apply_to_entries": True})
-        # Judged long ago without results: archived by the 30-day rule.
-        self.assertEqual(self._comp(comp["id"])["archive_reason"], "judged")
+        # Judged long ago but no results yet: still shown.
+        self.assertFalse(self._comp(comp["id"])["archived"])
         full = next(e for e in self.client.get("/api/entries").json() if e["id"] == entry["id"])
         res = self.client.put(f"/api/entries/{entry['id']}", json={
             "competition_id": comp["id"], "beer_id": full["beer_id"], "beer_name": "Pils",
@@ -89,8 +90,8 @@ class TestCompetitionArchiveApi(unittest.TestCase):
         self.client.post("/api/entries", json={"competition_id": comp["id"], "beer_name": "Stout"})
         got = self._comp(comp["id"])
         self.assertEqual(got["archive_mode"], "auto")
-        # Back on the automatic rule: judged long ago, so the 30-day rule applies again.
-        self.assertEqual(got["archive_reason"], "judged")
+        # Back on the automatic rule, and the new beer has no result yet.
+        self.assertFalse(got["archived"])
 
     def test_bad_mode_and_missing_comp(self) -> None:
         comp = self.client.post("/api/competitions", json={"name": "Cup", "shipping_deadline": "2027-02-12"}).json()

@@ -913,7 +913,6 @@
   const COMP_ARCHIVE_REASONS = {
     manual: "Archived by hand",
     results: "Archived: every beer has a result, and judging was 14+ days ago",
-    judged: "Archived: judged over 30 days ago",
   };
 
   // Competitions a picker offers: not archived, plus any the form already uses.
