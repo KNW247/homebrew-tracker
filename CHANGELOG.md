@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1 (2026-12-19)
+
+### Changed
+
+- README: all screenshots retaken on 1.4.0. The Beers tab screenshot shows batches grouped under their beer, an archived batch and the Show archived box.
+
 ## 1.4.0 (2026-12-19)
 
 ### Added
