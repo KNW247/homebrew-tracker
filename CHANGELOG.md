@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1 (2026-12-18)
+
+### Changed
+
+- The Help guide has a new section on the footer: the version, release notes, issue tracker and changelog links.
+- README: refreshed screenshots showing the current interface (More ▾ menu, hidden costs, footer), features list updated for printable lists, hidden costs, restore and the footer, and new Support and License section.
+
 ## 1.3.0 (2026-12-18)
 
 ### Added

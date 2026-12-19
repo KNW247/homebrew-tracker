@@ -13,13 +13,16 @@ Fast, lightweight web application for tracking homebrew beer competitions: packa
 - **Reminders** for beers to package or ship, unpaid entries, and competitions past their judging date that were never marked Shipped or Judged.
 - **Calendar** tab and a `.ics` calendar feed you can subscribe to.
 - **Brewer profile** with your address, club and circuit memberships, AHA, BJCP and MHP numbers, each one click to copy into a registration form.
-- Light and dark themes, a built-in Help guide, ZIP backups and JSON/CSV exports.
+- **Printable lists:** a bottling list and packing list for each competition, and all-beers bottling and shipping lists for the competitions you choose.
+- **Costs hidden** behind spoilers until you click one, so the app can be shown without the money.
+- Light and dark themes, a built-in Help guide, ZIP backups and JSON/CSV exports, and restore from a backup.
+- A footer with the running version (linked to its release notes) and links to the source, issue tracker, changelog and Help.
 
 ## Screenshots
 
 All data shown is made up.
 
-**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs and entries. Cards can be minimized to just the dates, as the judged ones are here.
+**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs (hidden until clicked) and entries. Status changes, printable lists and Delete are under **More ▾**. Cards can be minimized to just the dates, as the judged ones are here.
 
 ![Competitions tab, dark theme](docs/screenshots/competitions.png)
 
@@ -186,3 +189,11 @@ python -m unittest discover -s tests
 - **JSON Export:** `GET /api/export/json`
 - **CSV Export:** `GET /api/export/csv`
 - **Calendar Feed:** `GET /api/calendar.ics` (subscribe to it in a calendar app)
+- **Restore:** `POST /api/restore` with a .zip backup or .json export (replaces all data; the current database is kept first as `before-restore-<date>-<time>.db`)
+- **Health and version:** `GET /api/health` reports the running version, as does `GET /api/dashboard`
+
+## Support and License
+
+Found a bug or want a feature? [Open an issue](https://github.com/nicatempleton/homebrew-tracker/issues) and include the version shown in the app's footer. See [CHANGELOG.md](CHANGELOG.md) for what's new.
+
+Made by [Nic Templeton](https://github.com/nicatempleton). Homebrew Competition Tracker is free software under the [GNU General Public License v3.0](LICENSE).
