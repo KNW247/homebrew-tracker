@@ -150,29 +150,6 @@ In **+ Competition**, paste the competition's web address and choose **Import**.
 
 API: `POST /api/competitions/import` with `{"url": "https://..."}`
 
-## Tests
-
-```bash
-pip install -r requirements.txt httpx
-python -m unittest discover -s tests
-```
-
-Developers can build the image from the code with `docker build -t homebrew-tracker .`.
-
-GitHub Actions runs the same tests on every pull request to `main`, then builds the Docker image for amd64 and arm64 without publishing it ([`.github/workflows/docker-image.yml`](.github/workflows/docker-image.yml)).
-
-## Releasing
-
-Every change merged to `main` gets a new version: a patch (`1.6.1`) for fixes and docs, a minor version (`1.7.0`) for features.
-
-1. In the pull request, set `__version__` in [`app/__init__.py`](app/__init__.py) and add a section for it at the top of [CHANGELOG.md](CHANGELOG.md).
-2. Merge it once the **Docker image** check is green.
-3. Create the release, which also creates its tag:
-   ```bash
-   gh release create v1.6.1 --target main --title v1.6.1 --notes "..."
-   ```
-4. The tag runs the workflow again. It checks that the tag matches `app/__init__.py`, then publishes `ghcr.io/nicatempleton/homebrew-tracker` as `1.6.1`, `1.6`, `1` and `latest`, with OCI labels for the version, commit and build date. If a publish fails, fix it and run the workflow by hand on the tag from the **Actions** tab.
-
 ## Backups & Exports
 
 - **Full ZIP Backup:** `GET /api/backup` (SQLite online backup + JSON export + uploaded files)
@@ -181,6 +158,10 @@ Every change merged to `main` gets a new version: a patch (`1.6.1`) for fixes an
 - **Calendar Feed:** `GET /api/calendar.ics` (subscribe to it in a calendar app)
 - **Restore:** `POST /api/restore` with a .zip backup or .json export (replaces all data; the current database is kept first as `before-restore-<date>-<time>.db`)
 - **Health and version:** `GET /api/health` reports the running version, as does `GET /api/dashboard`
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for running the tests, building the image and making a release.
 
 ## Support and License
 
