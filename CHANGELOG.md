@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (2026-12-18)
+
+### Added
+
+- A footer at the bottom of every page with the app version (linked to its release notes), who made it, the GPL-3.0 license, and links to the source on GitHub, the issue tracker, this changelog and Help. It is hidden when printing.
+- `/api/health` and `/api/dashboard` now report the app version. The version lives in one place, `app/__init__.py`.
+
 ## 1.2.0 (2026-12-17)
 
 ### Added
