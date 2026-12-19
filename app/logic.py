@@ -19,6 +19,8 @@ SCORE_SECTIONS = {"aroma": 12, "appearance": 3, "flavor": 20, "mouthfeel": 5, "o
 # A competition still not marked Shipped this many days after its deadline, with no judging
 # date, is treated as past judging.
 FOLLOWUP_DAYS_WITHOUT_JUDGING_DATE = 14
+# A judged competition with every result in is archived this many days after judging.
+COMPETITION_ARCHIVE_DAYS = 14
 COMPETITION_BADGES = ("Prep Soon", "Pack & Ship", "Shipped", "Judged", "Overdue", "Upcoming")
 
 ALLOWED_FILE_TYPES: dict[str, str] = {
@@ -201,6 +203,28 @@ def beer_archive_state(beer: dict[str, Any], beer_entries: list[dict[str, Any]],
     left = plan.get("bottles_left")
     if left is not None and left <= 0 and not plan.get("bottles_needed") and beer.get("status") == "Packaged":
         return {"archived": True, "archive_reason": "bottles"}
+    return {"archived": False, "archive_reason": ""}
+
+
+def competition_archive_state(comp: dict[str, Any], entries: list[dict[str, Any]],
+                              today: date) -> dict[str, Any]:
+    """Whether a competition is archived, and why. ``comp`` has its computed status.
+
+    A competition set by hand stays as set. Otherwise a judged competition is archived
+    COMPETITION_ARCHIVE_DAYS after judging once every entry has a score or a placing. One
+    still missing results stays in view until they are in or it is archived by hand. Days
+    count from the judging date, or the shipping deadline when there is none.
+    """
+    mode = comp.get("archive_mode") or "auto"
+    if mode == "archived":
+        return {"archived": True, "archive_reason": "manual"}
+    if mode == "active" or comp.get("status") != "Judged":
+        return {"archived": False, "archive_reason": ""}
+    judged_on = parse_iso_date(comp.get("judging_date")) or parse_iso_date(comp.get("shipping_deadline"))
+    days = (today - judged_on).days if judged_on is not None else 0
+    scored = bool(entries) and all(e.get("score") is not None or has_placing(e) for e in entries)
+    if scored and days >= COMPETITION_ARCHIVE_DAYS:
+        return {"archived": True, "archive_reason": "results"}
     return {"archived": False, "archive_reason": ""}
 
 

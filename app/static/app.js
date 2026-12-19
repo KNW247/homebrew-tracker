@@ -411,11 +411,12 @@
   const BREW_SOON_DAYS = 14;
 
   function renderReminders() {
-    const urgent = state.competitions.filter(
+    const openComps = state.competitions.filter((c) => !c.archived);
+    const urgent = openComps.filter(
       (c) => ["Overdue", "Pack & Ship", "Prep Soon"].includes(c.status) && !c.needs_followup
     );
-    const followups = state.competitions.filter((c) => c.needs_followup);
-    const unpaid = state.competitions.filter(
+    const followups = openComps.filter((c) => c.needs_followup);
+    const unpaid = openComps.filter(
       (c) => c.entered && !c.paid && !["Shipped", "Judged"].includes(c.status) && !c.needs_followup
     );
     const brew = state.beers.filter(
@@ -632,16 +633,25 @@
       entriesByComp.get(entry.competition_id).push(entry);
     }
 
+    const archivedCount = state.competitions.filter((c) => c.archived).length;
+    const listedComps = state.competitions.filter((c) => showArchivedComps || !c.archived);
     const filteredComps = sortCompetitions(
-      state.competitions.filter((c) => compMatchesFilters(c, entriesByComp.get(c.id) || []))
+      listedComps.filter((c) => compMatchesFilters(c, entriesByComp.get(c.id) || []))
     );
+    const archivedToggle = `
+      <label class="archived-toggle muted-small">
+        <input type="checkbox" data-action="toggle-show-archived-comps" ${showArchivedComps ? "checked" : ""} />
+        Show archived (${archivedCount})
+      </label>`;
 
     if (!filteredComps.length) {
+      const onlyArchived = state.competitions.length && !listedComps.length;
       els.mainContent.innerHTML = `
         <div class="empty-state">
-          <h3>No competitions match your view</h3>
-          <p>Add a new homebrew competition or clear active filters.</p>
+          <h3>${onlyArchived ? "All your competitions are archived" : "No competitions match your view"}</h3>
+          <p>${onlyArchived ? "Tick Show archived to see them, or add a new one." : "Add a new homebrew competition or clear active filters."}</p>
           <button class="btn btn-primary" type="button" id="emptyAddCompBtn">+ Add Competition</button>
+          ${archivedCount ? `<div>${archivedToggle}</div>` : ""}
         </div>
       `;
       const btn = document.getElementById("emptyAddCompBtn");
@@ -649,8 +659,12 @@
       return;
     }
 
-    els.mainContent.innerHTML = filteredComps
-      .map((comp) => {
+    const listBar = `
+      <div class="beers-list-bar">
+        <span class="muted-small">${filteredComps.length} competition${filteredComps.length === 1 ? "" : "s"}</span>
+        ${archivedToggle}
+      </div>`;
+    const cardHtml = (comp) => {
         const compEntries = entriesByComp.get(comp.id) || [];
         const link = safeUrl(comp.website_url);
         const avgLabel = comp.avg_score !== null ? `Avg ${Number(comp.avg_score).toFixed(1)}/50` : "";
@@ -686,6 +700,9 @@
               ${menuItem("print-list", "Bottling list", ' data-list="bottling"')}
               ${menuItem("print-list", "Packing list", ' data-list="packing"')}
               <div class="menu-sep"></div>
+              ${comp.archived
+                ? menuItem("unarchive-comp", "Unarchive")
+                : menuItem("archive-comp", "Archive")}
               ${comp.entry_count ? menuItem("remove-all-entries", "Remove All Beers") : ""}
               ${menuItem("delete-comp", "Delete Competition", "", " menu-item-danger")}
             </div>
@@ -736,7 +753,7 @@
         const collapsed = isCompCollapsed(comp.id);
         const isDropoff = comp.delivery_method === "dropoff";
         return `
-          <article class="comp-card${collapsed ? " comp-card-collapsed" : ""}" id="comp-${comp.id}">
+          <article class="comp-card${collapsed ? " comp-card-collapsed" : ""}${comp.archived ? " comp-card-archived" : ""}" id="comp-${comp.id}">
             <div class="comp-header">
               <div>
                 <div class="comp-title-row">
@@ -745,6 +762,7 @@
                   <h2 class="comp-title">${escapeHtml(comp.name)}</h2>
                   <span class="badge ${statusBadgeClass(comp.status)}">${escapeHtml(statusLabel(comp.status))}</span>
                   <span class="badge badge-upcoming">${escapeHtml(deliveryLabel)}</span>
+                  ${comp.archived ? `<span class="badge badge-archived" title="${escapeHtml(COMP_ARCHIVE_REASONS[comp.archive_reason] || "Archived")}">Archived</span>` : ""}
                   <span class="muted-small">${escapeHtml(formatCountdown(comp))}</span>
                 </div>
                 <div class="comp-flags">${flagBtn("entered", "Entered")}${flagBtn("paid", "Paid")}
@@ -788,8 +806,38 @@
             <div class="comp-entries">${entriesHtml}</div>
           </article>
         `;
-      })
-      .join("");
+    };
+
+    // Open competitions first, then archived ones under a heading for each year, newest first.
+    const openComps = filteredComps.filter((c) => !c.archived);
+    const byYear = new Map();
+    for (const comp of filteredComps.filter((c) => c.archived)) {
+      const year = compYear(comp);
+      if (!byYear.has(year)) byYear.set(year, []);
+      byYear.get(year).push(comp);
+    }
+    const yearSections = [...byYear.keys()].sort((a, b) => b.localeCompare(a)).map((year) => {
+      const comps = byYear.get(year);
+      const open = !collapsedArchiveYears.has(year);
+      const entries = comps.reduce((n, c) => n + (c.entry_count || 0), 0);
+      const medals = comps.reduce((n, c) => n + (c.medal_count || 0), 0);
+      return `
+        <section class="archive-year">
+          <button class="archive-year-head" type="button" data-action="toggle-archive-year" data-year="${escapeHtml(year)}"
+            aria-expanded="${open ? "true" : "false"}">
+            <span class="caret">${open ? "\u25BE" : "\u25B8"}</span>
+            <span class="archive-year-title">${escapeHtml(year)}</span>
+            <span class="muted-small">Archived · ${comps.length} competition${comps.length === 1 ? "" : "s"} · ${entries} entr${entries === 1 ? "y" : "ies"} · ${medals} medal${medals === 1 ? "" : "s"}</span>
+          </button>
+          ${open ? comps.map(cardHtml).join("") : ""}
+        </section>`;
+    });
+    els.mainContent.innerHTML = (archivedCount ? listBar : "") + openComps.map(cardHtml).join("") + yearSections.join("");
+  }
+
+  // The year an archived competition is filed under: its judging date, else its shipping deadline.
+  function compYear(comp) {
+    return String(comp.judging_date || comp.shipping_deadline || "").slice(0, 4) || "Undated";
   }
 
   function renderEntriesView(compMap) {
@@ -888,6 +936,25 @@
     }
   }
   let showArchived = loadStored(SHOW_ARCHIVED_KEY, false) === true;
+  // Competitions tab: archived competitions, shown or hidden the same way.
+  const SHOW_ARCHIVED_COMPS_KEY = "hb_show_archived_comps";
+  let showArchivedComps = loadStored(SHOW_ARCHIVED_COMPS_KEY, false) === true;
+  // Years of archived competitions folded shut, remembered in this browser.
+  const COLLAPSED_ARCHIVE_YEARS_KEY = "hb_collapsed_archive_years";
+  const collapsedArchiveYears = new Set((() => {
+    const v = loadStored(COLLAPSED_ARCHIVE_YEARS_KEY, []);
+    return Array.isArray(v) ? v.map(String) : [];
+  })());
+  const COMP_ARCHIVE_REASONS = {
+    manual: "Archived by hand",
+    results: "Archived: every beer has a result, and judging was 14+ days ago",
+  };
+
+  // Competitions a picker offers: not archived, plus any the form already uses.
+  function pickableComps(...keepIds) {
+    const keep = new Set(keepIds.filter((id) => id !== null && id !== undefined).map(Number));
+    return state.competitions.filter((c) => !c.archived || keep.has(c.id));
+  }
   const expandedGroups = new Set((() => {
     const v = loadStored(EXPANDED_GROUPS_KEY, []);
     return Array.isArray(v) ? v.map(String) : [];
@@ -1724,14 +1791,16 @@
   }
 
   function openEntryModal(entry = null, defaultCompId = null) {
-    if (!state.competitions.length) {
-      showToast("Add a competition first before creating an entry.", true);
+    if (!pickableComps(entry ? entry.competition_id : null, defaultCompId).length) {
+      showToast(state.competitions.length
+        ? "All your competitions are archived. Add one, or unarchive one first."
+        : "Add a competition first before creating an entry.", true);
       openCompetitionModal();
       return;
     }
     els.entryForm.reset();
     els.entrySheetFiles.value = "";
-    els.entryCompetition.innerHTML = state.competitions
+    els.entryCompetition.innerHTML = pickableComps(entry ? entry.competition_id : null, defaultCompId)
       .map(
         (c) =>
           `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(formatDate(c.shipping_deadline))})</option>`
@@ -1844,8 +1913,9 @@
       els.beerStatus.value = "Planned";
     }
     updateBeerPlanHint(beer);
-    els.beerCompChecks.innerHTML = state.competitions.length
-      ? state.competitions
+    const beerComps = pickableComps(preselectCompId);
+    els.beerCompChecks.innerHTML = beerComps.length
+      ? beerComps
           .map((c) => {
             const entered = enteredIn.has(c.id);
             const checked = entered || c.id === preselectCompId;
@@ -1856,7 +1926,7 @@
               </label>`;
           })
           .join("")
-      : `<span class="muted-small">No competitions yet. You can enter this beer later.</span>`;
+      : `<span class="muted-small">${state.competitions.length ? "No open competitions (the rest are archived)" : "No competitions yet"}. You can enter this beer later.</span>`;
     const entryCount = beer ? (beer.entries || []).length : 0;
     els.beerEditHint.textContent = beer && entryCount
       ? `Changes to the name, style, status and notes show in all ${entryCount} competition${entryCount === 1 ? "" : "s"} it's entered in. To take it out of one, delete that entry.`
@@ -2147,7 +2217,7 @@
   // Competitions still to ship that have beers entered.
   function printableComps() {
     return state.competitions
-      .filter((c) => !["Shipped", "Judged"].includes(c.status))
+      .filter((c) => !c.archived && !["Shipped", "Judged"].includes(c.status))
       .filter((c) => state.entries.some((e) => e.competition_id === c.id && !["Shipped", "Judged"].includes(e.entry_status)))
       .sort((a, b) => String(a.target_ship_date || a.shipping_deadline).localeCompare(String(b.target_ship_date || b.shipping_deadline)));
   }
@@ -2997,6 +3067,27 @@
           showArchived = btn.checked;
           saveStored(SHOW_ARCHIVED_KEY, showArchived);
           renderAll();
+        } else if (action === "toggle-show-archived-comps") {
+          showArchivedComps = btn.checked;
+          saveStored(SHOW_ARCHIVED_COMPS_KEY, showArchivedComps);
+          renderAll();
+        } else if (action === "toggle-archive-year") {
+          const year = btn.getAttribute("data-year");
+          if (collapsedArchiveYears.has(year)) collapsedArchiveYears.delete(year);
+          else collapsedArchiveYears.add(year);
+          saveStored(COLLAPSED_ARCHIVE_YEARS_KEY, [...collapsedArchiveYears]);
+          renderAll();
+        } else if (action === "archive-comp" || action === "unarchive-comp") {
+          const archive = action === "archive-comp";
+          await apiRequest(`/api/competitions/${compId}/archive`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: archive ? "archived" : "active" }),
+          });
+          await loadDashboard();
+          showToast(archive
+            ? (showArchivedComps ? "Competition archived." : "Competition archived. Tick Show archived to see it.")
+            : "Competition unarchived.");
         } else if (action === "toggle-beer-group") {
           toggleBeerGroup(btn.getAttribute("data-group"));
         } else if (action === "archive-beer" || action === "unarchive-beer") {

@@ -38,6 +38,7 @@ from app.logic import (
     PLACES,
     SCORE_SECTIONS,
     beer_archive_state,
+    competition_archive_state,
     compute_beer_plan,
     compute_competition_fields,
     compute_metrics,
@@ -370,10 +371,12 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
         enriched_entries.append(item)
         entries_by_comp[int(entry["competition_id"])].append(item)
 
-    enriched_comps = [
-        compute_competition_fields(comp, entries_by_comp.get(int(comp["id"]), []), today)
-        for comp in raw_comps
-    ]
+    enriched_comps = []
+    for comp in raw_comps:
+        comp_entries = entries_by_comp.get(int(comp["id"]), [])
+        enriched = compute_competition_fields(comp, comp_entries, today)
+        enriched.update(competition_archive_state(enriched, comp_entries, today))
+        enriched_comps.append(enriched)
     comp_status_map = {int(c["id"]): c["status"] for c in enriched_comps}
     for entry in enriched_entries:
         entry["competition_status"] = comp_status_map.get(int(entry["competition_id"]), "")
@@ -548,6 +551,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
             flags = payload.model_dump(exclude_none=True)
             if not db.update_competition_flags(conn, comp_id, flags):
+                raise HTTPException(status_code=404, detail="Competition not found")
+        return _find(_load_full_state(settings)["competitions"], comp_id, "Competition")
+
+    @application.put("/api/competitions/{comp_id}/archive")
+    def archive_competition(comp_id: int, payload: ArchivePayload) -> dict[str, Any]:
+        """Archive or unarchive a competition by hand, or hand it back to the automatic rule."""
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            if not db.set_competition_archive_mode(conn, comp_id, payload.mode):
                 raise HTTPException(status_code=404, detail="Competition not found")
         return _find(_load_full_state(settings)["competitions"], comp_id, "Competition")
 

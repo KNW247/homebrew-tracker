@@ -1428,3 +1428,27 @@ body {
 .beer-batch-row.hidden { display: none; }
 tr.is-archived td { opacity: 0.62; }
 tr.is-archived td:last-child { opacity: 1; }
+
+/* Competitions tab: archived competitions */
+.comp-card-archived .comp-title-row,
+.comp-card-archived .comp-flags,
+.comp-card-archived .comp-meta,
+.comp-card-archived .comp-dates-bar { opacity: 0.7; }
+.archive-year { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
+.archive-year-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.archive-year-head .caret { width: 1em; color: var(--text-muted); }
+.archive-year-title { font-size: 1.15rem; font-weight: 700; }

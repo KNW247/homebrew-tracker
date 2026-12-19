@@ -6,7 +6,7 @@ Fast, lightweight web application for tracking homebrew beer competitions: packa
 
 - **Competitions** with shipping or drop-off deadlines, judging dates, package and ship reminders, Entered and Paid status, entry fees, bottles per entry and shipping cost. Paste a BCOE&M or Beer Awards Platform link to import one.
 - **Beers** saved once and entered in any number of competitions, each with a brewing status, a unique batch number and a brew-by date worked out from the earliest ship date and the style's ready time.
-- **Batches grouped by beer** on the Beers tab, one row per beer that opens to show each batch, and **archived beers**: once a beer's competitions are judged or its bottles are gone it leaves the Beers tab and pickers (its results stay), with Show archived and Unarchive.
+- **Batches grouped by beer** on the Beers tab, one row per beer that opens to show each batch, and **archived beers**: once a beer's competitions are judged or its bottles are gone it leaves the Beers tab and pickers (its results stay), with Show archived and Unarchive. Judged competitions are archived the same way, 14 days after judging once their results are in.
 - **Bottle inventory:** bottles in stock, reserved for upcoming competitions and free to enter, for each beer and in total.
 - **Scores and awards:** a score, a category place (1st to 3rd) and a separate Best of Show place (1st to 3rd, or an Honorable Mention ranked 1st to 3rd) for every entry, plus uploaded score sheets.
 - **BJCP breakdowns:** record each judge's aroma, appearance, flavor, mouthfeel and overall points, and use their average as the score.
@@ -23,9 +23,9 @@ Fast, lightweight web application for tracking homebrew beer competitions: packa
 
 All data shown is made up.
 
-**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs (hidden until clicked) and entries. Status changes, printable lists and Delete are under **More ▾**. Cards can be minimized to just the dates, as the judged ones are here.
+**Competitions:** each competition shows its package and ship dates, Entered and Paid status, costs (hidden until clicked) and entries. Status changes, Archive, printable lists and Delete are under **More ▾**. Cards can be minimized to just the dates, as the judged ones are here. With **Show archived** ticked, archived competitions follow the open ones, grouped by year.
 
-![Competitions tab, dark theme](docs/screenshots/competitions.png)
+![Competitions tab, dark theme, with archived competitions grouped by year](docs/screenshots/competitions.png)
 
 **Results:** medals, costs, score trend, medals by beer, style and competition, BJCP section averages and batch comparison.
 
