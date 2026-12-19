@@ -111,6 +111,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("beers", "batch_number", "TEXT NOT NULL DEFAULT ''"),
     ("beers", "bottles_packaged", "INTEGER"),
     ("beers", "ready_days", "INTEGER"),
+    # auto: archived by the rule in logic.beer_archive_state. archived / active: set by hand.
+    ("beers", "archive_mode", "TEXT NOT NULL DEFAULT 'auto'"),
     ("entries", "category_place", "TEXT NOT NULL DEFAULT 'None'"),
     ("entries", "bos_place", "TEXT NOT NULL DEFAULT 'None'"),
 )
@@ -603,6 +605,17 @@ def update_beer(conn: sqlite3.Connection, beer_id: int, data: dict[str, Any]) ->
     return True
 
 
+ARCHIVE_MODES = ("auto", "archived", "active")
+
+
+def set_beer_archive_mode(conn: sqlite3.Connection, beer_id: int, mode: str) -> bool:
+    if mode not in ARCHIVE_MODES:
+        raise ValueError(f"archive mode must be one of {ARCHIVE_MODES}")
+    cur = conn.execute("UPDATE beers SET archive_mode = ?, updated_at = ? WHERE id = ?",
+                       (mode, utc_now_iso(), beer_id))
+    return cur.rowcount > 0
+
+
 def count_beer_entries(conn: sqlite3.Connection, beer_id: int) -> int:
     row = conn.execute("SELECT COUNT(*) AS n FROM entries WHERE beer_id = ?", (beer_id,)).fetchone()
     return int(row["n"])
@@ -704,6 +717,9 @@ def insert_entry(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
         ),
     )
     entry_id = int(cur.lastrowid)
+    # A beer entered in a new competition is back in play: a hand-set archive or unarchive
+    # gives way to the automatic rule again.
+    conn.execute("UPDATE beers SET archive_mode = 'auto' WHERE id = ?", (beer["id"],))
     if data.get("judge_scores") is not None:
         replace_judge_scores(conn, entry_id, data["judge_scores"])
     return entry_id

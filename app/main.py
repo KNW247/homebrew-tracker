@@ -37,6 +37,7 @@ from app.logic import (
     ENTRY_STATUSES,
     PLACES,
     SCORE_SECTIONS,
+    beer_archive_state,
     compute_beer_plan,
     compute_competition_fields,
     compute_metrics,
@@ -231,6 +232,19 @@ class BeerPayload(BaseModel):
         return value
 
 
+class ArchivePayload(BaseModel):
+    # archived / active: set by hand. auto: archived once its competitions are judged
+    # or its bottles are gone.
+    mode: str
+
+    @field_validator("mode")
+    @classmethod
+    def _validate_mode(cls, value: str) -> str:
+        if value not in db.ARCHIVE_MODES:
+            raise ValueError(f"mode must be one of {db.ARCHIVE_MODES}")
+        return value
+
+
 class AddBeersPayload(BaseModel):
     beer_ids: list[int] = Field(..., min_length=1, max_length=200)
 
@@ -401,6 +415,7 @@ def _load_full_state(settings: Settings) -> dict[str, Any]:
             {
                 **beer,
                 **plan,
+                **beer_archive_state(beer, beer_entries, plan),
                 "entries": beer_entries,
                 "entry_count": len(beer_entries),
                 "avg_score": round(sum(scores) / len(scores), 2) if scores else None,
@@ -601,6 +616,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             data = payload.to_db()
             _check_batch_number(conn, data, beer_id)
             if not db.update_beer(conn, beer_id, data):
+                raise HTTPException(status_code=404, detail="Beer not found")
+        return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
+
+    @application.put("/api/beers/{beer_id}/archive")
+    def archive_beer(beer_id: int, payload: ArchivePayload) -> dict[str, Any]:
+        """Archive or unarchive a beer by hand, or hand it back to the automatic rule."""
+        with db.get_connection(settings.db_path, settings.sqlite_vfs) as conn:
+            if not db.set_beer_archive_mode(conn, beer_id, payload.mode):
                 raise HTTPException(status_code=404, detail="Beer not found")
         return _find(_load_full_state(settings)["beers"], beer_id, "Beer")
 

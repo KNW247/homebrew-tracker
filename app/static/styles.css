@@ -1392,3 +1392,39 @@ body {
   .print-sheet { padding: 0; border-radius: 0; }
   .print-table tr { break-inside: avoid; }
 }
+
+/* Beers tab: batch groups and archived beers */
+.beers-list-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 4px 8px;
+}
+.archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.badge-archived { background: var(--bg-muted); color: var(--text-muted); border: 1px dashed var(--border); }
+.beer-group-row { cursor: pointer; }
+.beer-group-row:hover td { background: var(--bg-muted); }
+.beer-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.beer-group-toggle .caret { width: 1em; color: var(--text-muted); }
+.beer-batch-row td:first-child { padding-left: 2.1em; border-left: 3px solid var(--border); }
+.beer-batch-row.hidden { display: none; }
+tr.is-archived td { opacity: 0.62; }
+tr.is-archived td:last-child { opacity: 1; }

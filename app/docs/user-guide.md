@@ -41,6 +41,16 @@ Tick competitions under **Enter in competitions** to enter the beer straight awa
 
 To delete a beer, open it with **Edit / Enter** and click **Delete Beer**. If it is entered in competitions, those entries (with their scores and score sheets) are deleted too. **Delete All Beers** at the top of the Beers tab deletes every beer and entry but keeps your competitions.
 
+### Batches of the same beer
+
+Batches with the same beer name share one row on the Beers tab. Click the row to open it and see each batch with its own competitions, bottles and score. The row shows the totals for its batches and the best score of any of them. A beer brewed once gets a plain row.
+
+### Archived beers
+
+A beer is archived on its own once every competition it is entered in is judged, or once all its counted bottles are gone and none are needed for a competition. You can also click **Archive** on any beer.
+
+Archived beers are hidden from the Beers tab and from the beer pickers (**+ Add Beers** and the entry form). Their scores and medals still count on the Results tab and in the batch comparison. Tick **Show archived** above the beer list to see them, and click **Unarchive** to bring one back. Entering a beer in a new competition also brings it back.
+
 ### Bottle inventory
 
 The top of the Beers tab shows your bottles live, and each beer shows its own:

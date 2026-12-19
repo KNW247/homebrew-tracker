@@ -180,6 +180,30 @@ def compute_beer_plan(
     }
 
 
+def beer_archive_state(beer: dict[str, Any], beer_entries: list[dict[str, Any]],
+                       plan: dict[str, Any]) -> dict[str, Any]:
+    """Whether a beer is archived, and why.
+
+    A beer set by hand stays as set. Otherwise it is archived once every competition it is
+    entered in is judged, or once its counted bottles are all gone with none still needed.
+    """
+    mode = beer.get("archive_mode") or "auto"
+    if mode == "archived":
+        return {"archived": True, "archive_reason": "manual"}
+    if mode == "active":
+        return {"archived": False, "archive_reason": ""}
+    judged = bool(beer_entries) and all(
+        e.get("entry_status") == "Judged" or e.get("competition_status") == "Judged"
+        for e in beer_entries
+    )
+    if judged:
+        return {"archived": True, "archive_reason": "judged"}
+    left = plan.get("bottles_left")
+    if left is not None and left <= 0 and not plan.get("bottles_needed") and beer.get("status") == "Packaged":
+        return {"archived": True, "archive_reason": "bottles"}
+    return {"archived": False, "archive_reason": ""}
+
+
 def judge_sheet_total(sheet: dict[str, Any]) -> float | None:
     values = [sheet.get(k) for k in SCORE_SECTIONS]
     if all(v is None for v in values):

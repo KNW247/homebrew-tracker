@@ -869,14 +869,160 @@
       </button>`;
   }
 
+  // Beers tab: archived beers and batch groups, remembered in this browser between visits.
+  const SHOW_ARCHIVED_KEY = "hb_show_archived";
+  const EXPANDED_GROUPS_KEY = "hb_expanded_beers";
+  function loadStored(key, fallback) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || "null");
+      return value === null ? fallback : value;
+    } catch (err) {
+      return fallback;
+    }
+  }
+  function saveStored(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+      // Storage may be unavailable (private mode); the setting still works for this visit.
+    }
+  }
+  let showArchived = loadStored(SHOW_ARCHIVED_KEY, false) === true;
+  const expandedGroups = new Set((() => {
+    const v = loadStored(EXPANDED_GROUPS_KEY, []);
+    return Array.isArray(v) ? v.map(String) : [];
+  })());
+
+  // Batches of the same beer share its name (case and extra spaces ignored), as in the
+  // batch comparison on the Results tab.
+  function beerGroupKey(beer) {
+    return (beer.name || "").trim().split(/\s+/).join(" ").toLowerCase();
+  }
+
+  // Beers a picker offers: not archived, plus any beer the form already uses.
+  function pickableBeers(keepId = null) {
+    return state.beers.filter((b) => !b.archived || (keepId !== null && b.id === keepId));
+  }
+
+  const ARCHIVE_REASONS = {
+    manual: "Archived by hand",
+    judged: "Archived: all its competitions are judged",
+    bottles: "Archived: its bottles are gone",
+  };
+
+  function beerPlanCell(beer) {
+    const plan = [];
+    if (beer.brew_by && beer.status === "Planned") {
+      plan.push(beer.brew_late
+        ? `<span class="badge badge-overdue">Brew Late</span> <span class="muted-small">by ${escapeHtml(formatDate(beer.brew_by))}</span>`
+        : `<span class="muted-small">Brew by ${escapeHtml(formatDate(beer.brew_by))}</span>`);
+    }
+    if (beer.bottles_left !== null && beer.bottles_left !== undefined) {
+      plan.push(`<span class="inv-line"><span title="Packaged, less bottles already sent">${beer.bottles_left} in stock</span>
+        · <span title="Needed by competitions it's entered in, not sent yet">${beer.bottles_reserved} reserved</span>
+        · <strong class="${beer.bottles_short ? "text-danger" : ""}" title="In stock and not reserved">${beer.bottles_free} free</strong></span>`);
+    } else if (beer.status === "Packaged") {
+      plan.push(`<span class="muted-small">Set the bottle count${beer.bottles_reserved ? ` · ${beer.bottles_reserved} reserved` : ""}</span>`);
+    } else if (beer.bottles_reserved) {
+      plan.push(`<span class="muted-small">${beer.bottles_reserved} bottles reserved</span>`);
+    }
+    return plan.length ? plan.map((x) => `<div>${x}</div>`).join("") : '<span class="muted-small">—</span>';
+  }
+
+  function formatBest(score) {
+    return score !== null && score !== undefined ? `${Number(score).toFixed(1)} / 50` : "—";
+  }
+
+  function renderBeerRow(beer, groupKey = null, hidden = false) {
+    const batch = beer.batch_notes
+      ? `<div class="muted-small">${escapeHtml(beer.batch_notes.slice(0, 70))}${beer.batch_notes.length > 70 ? "…" : ""}</div>`
+      : "";
+    const comps = (beer.entries || []).length
+      ? `<div class="beer-comps">${beer.entries.map(renderBeerCompChip).join("")}</div>`
+      : `<span class="muted-small">Not entered yet</span>`;
+    const ids = beer.batch_number ? `Batch #${escapeHtml(beer.batch_number)}` : "";
+    // In a group the name is on the group row, so a batch row leads with its batch number.
+    const title = groupKey !== null
+      ? `${ids || escapeHtml(beer.name)}`
+      : escapeHtml(beer.name);
+    const archivedBadge = beer.archived
+      ? ` <span class="badge badge-archived" title="${escapeHtml(ARCHIVE_REASONS[beer.archive_reason] || "Archived")}">Archived</span>`
+      : "";
+    const archiveBtn = beer.archived
+      ? `<button class="btn btn-ghost btn-sm" type="button" data-action="unarchive-beer" data-beer-id="${beer.id}" title="Show this beer on the Beers tab and in the beer pickers again">Unarchive</button>`
+      : `<button class="btn btn-ghost btn-sm" type="button" data-action="archive-beer" data-beer-id="${beer.id}" title="Hide this beer from the Beers tab and the beer pickers. Its results stay.">Archive</button>`;
+    const classes = [groupKey !== null ? "beer-batch-row" : "", beer.archived ? "is-archived" : "", hidden ? "hidden" : ""]
+      .filter(Boolean).join(" ");
+    return `
+      <tr id="beer-${beer.id}" class="${classes}"${groupKey !== null ? ` data-group="${escapeHtml(groupKey)}"` : ""}>
+        <td><div class="beer-name">${title} <span class="badge badge-upcoming">${escapeHtml(beer.status || "Planned")}</span>${archivedBadge}</div>${groupKey === null && ids ? `<div class="muted-small">${ids}</div>` : ""}${batch}</td>
+        <td>${escapeHtml(beer.bjcp_style) || '<span class="muted-small">—</span>'}</td>
+        <td>${comps}</td>
+        <td>${beerPlanCell(beer)}</td>
+        <td class="score-cell">${formatBest(beer.best_score)}</td>
+        <td>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-action="edit-beer" data-beer-id="${beer.id}">Edit / Enter</button>
+            ${archiveBtn}
+          </div>
+        </td>
+      </tr>`;
+  }
+
+  function renderBeerGroupRow(key, batches, hiddenCount, expanded) {
+    const name = batches[0].name;
+    const styles = [...new Set(batches.map((b) => b.bjcp_style).filter(Boolean))];
+    const entries = batches.reduce((n, b) => n + (b.entries || []).length, 0);
+    const medals = batches.reduce((n, b) => n + (b.medal_count || 0), 0);
+    const scores = batches.map((b) => b.best_score).filter((s) => s !== null && s !== undefined);
+    const counted = batches.filter((b) => b.bottles_left !== null && b.bottles_left !== undefined);
+    const bottles = counted.length
+      ? `<span class="inv-line">${counted.reduce((n, b) => n + b.bottles_left, 0)} in stock · <strong>${counted.reduce((n, b) => n + b.bottles_free, 0)} free</strong></span>`
+      : '<span class="muted-small">—</span>';
+    const late = batches.some((b) => b.brew_late) ? ' <span class="badge badge-overdue">Brew Late</span>' : "";
+    const count = `${batches.length} batch${batches.length === 1 ? "" : "es"}${hiddenCount ? ` <span class="muted-small">(+${hiddenCount} archived)</span>` : ""}`;
+    return `
+      <tr class="beer-group-row" data-action="toggle-beer-group" data-group="${escapeHtml(key)}">
+        <td>
+          <button class="beer-group-toggle" type="button" aria-expanded="${expanded}" title="${expanded ? "Hide" : "Show"} its batches">
+            <span class="caret" aria-hidden="true">${expanded ? "▾" : "▸"}</span>
+            <span class="beer-name">${escapeHtml(name)}</span>
+          </button>
+          <div class="muted-small">${count}${late}</div>
+        </td>
+        <td>${styles.length ? styles.map(escapeHtml).join(", ") : '<span class="muted-small">—</span>'}</td>
+        <td><span class="muted-small">${entries ? `${entries} entr${entries === 1 ? "y" : "ies"}${medals ? ` · ${medals} medal${medals === 1 ? "" : "s"}` : ""}` : "Not entered yet"}</span></td>
+        <td>${bottles}</td>
+        <td class="score-cell">${formatBest(scores.length ? Math.max(...scores) : null)}</td>
+        <td></td>
+      </tr>`;
+  }
+
+  function toggleBeerGroup(key) {
+    const open = !expandedGroups.has(key);
+    if (open) expandedGroups.add(key);
+    else expandedGroups.delete(key);
+    saveStored(EXPANDED_GROUPS_KEY, [...expandedGroups]);
+    renderAll();
+  }
+
   function renderBeersView() {
-    const filtered = sortBeers(state.beers.filter(beerMatchesFilters));
+    const archivedCount = state.beers.filter((b) => b.archived).length;
+    const listed = state.beers.filter((b) => showArchived || !b.archived);
+    const filtered = sortBeers(listed.filter(beerMatchesFilters));
+    const archivedToggle = `
+      <label class="archived-toggle muted-small">
+        <input type="checkbox" data-action="toggle-show-archived" ${showArchived ? "checked" : ""} />
+        Show archived (${archivedCount})
+      </label>`;
     if (!filtered.length) {
+      const onlyArchived = state.beers.length && !listed.length;
       els.mainContent.innerHTML = `
         <div class="empty-state">
-          <h3>${state.beers.length ? "No beers match your filters" : "No beers yet"}</h3>
-          <p>Add a beer once, then enter it in as many competitions as you like.</p>
+          <h3>${!state.beers.length ? "No beers yet" : onlyArchived ? "All your beers are archived" : "No beers match your filters"}</h3>
+          <p>${onlyArchived ? "Tick Show archived to see them." : "Add a beer once, then enter it in as many competitions as you like."}</p>
           <button class="btn btn-primary" type="button" data-action="add-beer">+ Add Beer</button>
+          ${archivedCount ? `<div>${archivedToggle}</div>` : ""}
         </div>
       `;
       return;
@@ -893,11 +1039,54 @@
         <button class="btn btn-secondary btn-sm" type="button" data-action="print-all-lists">Print Lists…</button>
         <button class="btn btn-danger btn-sm" type="button" data-action="delete-all-beers">Delete All Beers</button>
       </div>`;
+
+    // One row per beer name. A name brewed in two or more batches gets a group row that
+    // opens to show each batch; the group sits where its first batch sorts.
+    const groups = new Map();
+    for (const beer of filtered) {
+      const key = beerGroupKey(beer);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(beer);
+    }
+    // Batches of each name, before filters, and how many of them are archived and hidden.
+    const listedCount = new Map();
+    for (const beer of listed) {
+      const key = beerGroupKey(beer);
+      listedCount.set(key, (listedCount.get(key) || 0) + 1);
+    }
+    const archivedHidden = new Map();
+    if (!showArchived) {
+      for (const beer of state.beers.filter((b) => b.archived)) {
+        const key = beerGroupKey(beer);
+        archivedHidden.set(key, (archivedHidden.get(key) || 0) + 1);
+      }
+    }
+    const hasFilters = Boolean(state.filters.search || state.filters.compStatus || state.filters.entryStatus || state.filters.award);
+    const batchOrder = (a, b) =>
+      (a.batch_number || "").localeCompare(b.batch_number || "", undefined, { numeric: true }) ||
+      (a.created_at || "").localeCompare(b.created_at || "") || a.id - b.id;
+    const rows = [];
+    for (const [key, batches] of groups) {
+      if ((listedCount.get(key) || 1) === 1 && !archivedHidden.get(key)) {
+        rows.push(renderBeerRow(batches[0]));
+        continue;
+      }
+      batches.sort(batchOrder);
+      // Open the group while filtering, or when a batch of it was just edited.
+      const expanded = expandedGroups.has(key) || hasFilters || batches.some((b) => b.id === state.focusBeerId);
+      rows.push(renderBeerGroupRow(key, batches, archivedHidden.get(key) || 0, expanded));
+      for (const beer of batches) rows.push(renderBeerRow(beer, key, !expanded));
+    }
+
     els.mainContent.innerHTML = `
       ${inventory}
+      <div class="beers-list-bar">
+        <span class="muted-small">${groups.size} beer${groups.size === 1 ? "" : "s"} · ${filtered.length} batch${filtered.length === 1 ? "" : "es"}</span>
+        ${archivedToggle}
+      </div>
       <div class="comp-card">
         <div class="entries-table-wrap">
-          <table class="entries-table">
+          <table class="entries-table beers-table">
             <thead>
               <tr>
                 <th>Beer</th>
@@ -909,55 +1098,13 @@
               </tr>
             </thead>
             <tbody>
-              ${filtered
-                .map((beer) => {
-                  const batch = beer.batch_notes
-                    ? `<div class="muted-small">${escapeHtml(beer.batch_notes.slice(0, 70))}${beer.batch_notes.length > 70 ? "…" : ""}</div>`
-                    : "";
-                  const comps = (beer.entries || []).length
-                    ? `<div class="beer-comps">${beer.entries.map(renderBeerCompChip).join("")}</div>`
-                    : `<span class="muted-small">Not entered yet</span>`;
-                  const best = beer.best_score !== null && beer.best_score !== undefined
-                    ? `${Number(beer.best_score).toFixed(1)} / 50`
-                    : "—";
-                  const ids = beer.batch_number ? `Batch #${escapeHtml(beer.batch_number)}` : "";
-                  const plan = [];
-                  if (beer.brew_by && beer.status === "Planned") {
-                    plan.push(beer.brew_late
-                      ? `<span class="badge badge-overdue">Brew Late</span> <span class="muted-small">by ${escapeHtml(formatDate(beer.brew_by))}</span>`
-                      : `<span class="muted-small">Brew by ${escapeHtml(formatDate(beer.brew_by))}</span>`);
-                  }
-                  if (beer.bottles_left !== null && beer.bottles_left !== undefined) {
-                    plan.push(`<span class="inv-line"><span title="Packaged, less bottles already sent">${beer.bottles_left} in stock</span>
-                      · <span title="Needed by competitions it's entered in, not sent yet">${beer.bottles_reserved} reserved</span>
-                      · <strong class="${beer.bottles_short ? "text-danger" : ""}" title="In stock and not reserved">${beer.bottles_free} free</strong></span>`);
-                  } else if (beer.status === "Packaged") {
-                    plan.push(`<span class="muted-small">Set the bottle count${beer.bottles_reserved ? ` · ${beer.bottles_reserved} reserved` : ""}</span>`);
-                  } else if (beer.bottles_reserved) {
-                    plan.push(`<span class="muted-small">${beer.bottles_reserved} bottles reserved</span>`);
-                  }
-                  return `
-                    <tr id="beer-${beer.id}">
-                      <td><div class="beer-name">${escapeHtml(beer.name)} <span class="badge badge-upcoming">${escapeHtml(beer.status || "Planned")}</span></div>${ids ? `<div class="muted-small">${ids}</div>` : ""}${batch}</td>
-                      <td>${escapeHtml(beer.bjcp_style) || '<span class="muted-small">—</span>'}</td>
-                      <td>${comps}</td>
-                      <td>${plan.length ? plan.map((x) => `<div>${x}</div>`).join("") : '<span class="muted-small">—</span>'}</td>
-                      <td class="score-cell">${best}</td>
-                      <td>
-                        <div class="row-actions">
-                          <button class="btn btn-ghost btn-sm" type="button" data-action="edit-beer" data-beer-id="${beer.id}">Edit / Enter</button>
-                        </div>
-                      </td>
-                    </tr>`;
-                })
-                .join("")}
+              ${rows.join("")}
             </tbody>
           </table>
         </div>
       </div>
     `;
   }
-
 
   // ---- Calendar view -------------------------------------------------------
   // Dates are handled as UTC midnight so local time zones and DST never shift a day.
@@ -1592,7 +1739,7 @@
       .join("");
     els.entryBeer.innerHTML =
       `<option value="new">+ New beer</option>` +
-      state.beers
+      pickableBeers(entry && entry.beer_id ? entry.beer_id : null)
         .map((b) => `<option value="${b.id}">${escapeHtml(b.name)}${b.bjcp_style ? ` (${escapeHtml(b.bjcp_style)})` : ""}</option>`)
         .join("");
 
@@ -1769,8 +1916,10 @@
     if (!comp) return;
     els.addBeersCompId.value = String(compId);
     els.addBeersModalTitle.textContent = `Add Beers to ${comp.name}`;
-    els.addBeersChecks.innerHTML = state.beers.length
-      ? state.beers
+    // Archived beers stay out, unless already entered here.
+    const offered = state.beers.filter((b) => !b.archived || (b.entries || []).some((e) => e.competition_id === compId));
+    els.addBeersChecks.innerHTML = offered.length
+      ? offered
           .map((b) => {
             const entered = (b.entries || []).some((e) => e.competition_id === compId);
             return `
@@ -1780,7 +1929,7 @@
               </label>`;
           })
           .join("")
-      : `<span class="muted-small">No saved beers yet. Add one with + New beer.</span>`;
+      : `<span class="muted-small">${state.beers.length ? "All your saved beers are archived. Unarchive one on the Beers tab, or add one" : "No saved beers yet. Add one"} with + New beer.</span>`;
     syncAddBeersAllBtn();
     openModal(els.addBeersModal);
   }
@@ -2844,6 +2993,24 @@
           openAddBeersModal(compId);
         } else if (action === "add-beer") {
           openBeerModal();
+        } else if (action === "toggle-show-archived") {
+          showArchived = btn.checked;
+          saveStored(SHOW_ARCHIVED_KEY, showArchived);
+          renderAll();
+        } else if (action === "toggle-beer-group") {
+          toggleBeerGroup(btn.getAttribute("data-group"));
+        } else if (action === "archive-beer" || action === "unarchive-beer") {
+          const beerId = Number(btn.getAttribute("data-beer-id"));
+          const archive = action === "archive-beer";
+          await apiRequest(`/api/beers/${beerId}/archive`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: archive ? "archived" : "active" }),
+          });
+          await loadDashboard();
+          showToast(archive
+            ? (showArchived ? "Beer archived." : "Beer archived. Tick Show archived to see it.")
+            : "Beer unarchived.");
         } else if (action === "edit-beer") {
           const beerId = Number(btn.getAttribute("data-beer-id"));
           const beer = state.beers.find((b) => b.id === beerId);
