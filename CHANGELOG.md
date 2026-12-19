@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1 (2026-12-19)
+
+### Changed
+
+- The repository's own `docker-compose.yml` runs the published image instead of building from the code, like the example file.
+- README: a Releasing section explaining how a release publishes the Docker image, and a note that GitHub Actions runs the tests and builds both platforms on every pull request.
+
 ## 1.6.0 (2026-12-19)
 
 ### Added

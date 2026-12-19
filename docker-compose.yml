@@ -1,8 +1,9 @@
 services:
   homebrew-tracker:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # The published image. Set IMAGE_TAG in .env to stay on one version (e.g. 1.6.1).
+    # To build from this folder's code instead, replace this line with `build: .`
+    # and start it with `docker compose up -d --build`.
+    image: ghcr.io/nicatempleton/homebrew-tracker:${IMAGE_TAG:-latest}
     container_name: homebrew-tracker
     restart: unless-stopped
     user: "1000:1000"
