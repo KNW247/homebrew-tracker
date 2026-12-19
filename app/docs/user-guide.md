@@ -108,6 +108,12 @@ Open an entry with **Edit**.
 - **Judge Score Sheets**: click **+ Judge sheet** once per judge and fill in aroma (out of 12), appearance (3), flavor (20), mouthfeel (5) and overall impression (10). The total adds up as you type. **Use average as score** copies the judges' average into Score.
 - **Score Sheets**: attach the scanned sheets as PDF, PNG or JPG.
 
+### Archived competitions
+
+A judged competition is archived on its own once every beer in it has a score or a placing, or 30 days after its judging date if results are still missing. You can also choose **Archive** from a competition's **More ▾** menu at any time.
+
+Archived competitions are hidden from the Competitions tab and from the competition pickers (the entry form and **Enter in competitions** on a beer). Their scores and medals still count on the Results tab. Tick **Show archived** above the competition list to see them, and choose **Unarchive** from **More ▾** to bring one back. Adding a beer to a competition also brings it back.
+
 ## 7. See your results
 
 The **Results** tab shows:

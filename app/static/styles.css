@@ -1428,3 +1428,9 @@ body {
 .beer-batch-row.hidden { display: none; }
 tr.is-archived td { opacity: 0.62; }
 tr.is-archived td:last-child { opacity: 1; }
+
+/* Competitions tab: archived competitions */
+.comp-card-archived .comp-title-row,
+.comp-card-archived .comp-flags,
+.comp-card-archived .comp-meta,
+.comp-card-archived .comp-dates-bar { opacity: 0.7; }
