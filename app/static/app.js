@@ -606,13 +606,13 @@
   }
 
   function renderScoreSheetChips(entry) {
-    // The chip says "View sheet" (numbered when there are several); the file name is in the hover text.
+    // The chip says "Sheet" (numbered when there are several); the file name is in the hover text.
     const sheets = entry.score_sheets || [];
     const chips = sheets
       .map(
         (s, i) => `
         <span class="sheet-chip" title="${escapeHtml(s.original_filename)} (${formatBytes(s.size_bytes)})">
-          <button type="button" data-action="preview-sheet" data-sheet-id="${s.id}">📄 View sheet${sheets.length > 1 ? ` ${i + 1}` : ""}</button>
+          <button type="button" data-action="preview-sheet" data-sheet-id="${s.id}">📄 Sheet${sheets.length > 1 ? ` ${i + 1}` : ""}</button>
           <a href="${escapeHtml(s.download_url)}" download title="Download">⬇</a>
           <button type="button" data-action="delete-sheet" data-sheet-id="${s.id}" title="Delete score sheet">×</button>
         </span>`
