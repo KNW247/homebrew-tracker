@@ -43,7 +43,7 @@ WORKER_ONLY_KEYS = {("/api/health", "platform")}
 # Not on Cloudflare yet (stage 3): the Worker must answer 501 with a message.
 LATER_CALLS = [("POST", "/api/restore"),
                ("POST", "/api/entries/1/score-sheets"), ("DELETE", "/api/score-sheets/1"),
-               ("GET", "/api/export/json"), ("GET", "/api/backup"), ("GET", "/api/calendar.ics")]
+               ("GET", "/api/backup"), ("GET", "/api/calendar.ics")]
 # Set when the row is written, so they differ between the two servers.
 CLOCK_KEYS = {"created_at", "updated_at"}
 TABLES = ["competitions", "beers", "entries", "score_sheets", "judge_scores", "app_settings"]
@@ -69,6 +69,39 @@ def get(url: str, method: str = "GET", body: object = None) -> tuple[int, bytes]
             return res.status, res.read()
     except urllib.error.HTTPError as err:
         return err.code, err.read()
+
+
+def get_with_headers(url: str) -> tuple[int, bytes, dict]:
+    try:
+        with urllib.request.urlopen(url, timeout=30) as res:
+            return res.status, res.read(), {k.lower(): v for k, v in res.headers.items()}
+    except urllib.error.HTTPError as err:
+        return err.code, err.read(), {}
+
+
+def compare_exports(py: str, cf: str, label: str, with_json: bool) -> list[str]:
+    """CSV byte for byte; JSON by content; both with the same download file name."""
+    problems = []
+    paths = ["/api/export/csv"] + (["/api/export/json"] if with_json else [])
+    for path in paths:
+        ps, pb, ph = get_with_headers(py + path)
+        cs, cb, ch = get_with_headers(cf + path)
+        if ps != cs:
+            problems.append(f"{label} {path}: status Python {ps}, Worker {cs}")
+            continue
+        for h in ("content-disposition", "content-type"):
+            if ph.get(h) != ch.get(h):
+                problems.append(f"{label} {path} {h}: Python {ph.get(h)!r}, Worker {ch.get(h)!r}")
+        if path.endswith("csv"):
+            if pb != cb:
+                pl, cl = pb.decode().split("\r\n"), cb.decode().split("\r\n")
+                bad = next((i for i, (x, y) in enumerate(zip(pl, cl)) if x != y), min(len(pl), len(cl)))
+                problems.append(f"{label} {path}: line {bad} differs: Python {pl[bad] if bad < len(pl) else None!r}"
+                                f" / Worker {cl[bad] if bad < len(cl) else None!r}")
+        else:
+            for line in diff(json.loads(pb), json.loads(cb), endpoint="/api/dashboard"):
+                problems.append(f"{label} {path}{line}")
+    return problems
 
 
 def wait_for(url: str, proc: subprocess.Popen, log: Path, seconds: int = 90) -> None:
@@ -140,7 +173,8 @@ def random_sql(seed: int = 7, comps: int = 40, beers: int = 35) -> str:
                 "INSERT INTO entries (id, competition_id, beer_id, beer_name, bjcp_style, batch_notes, "
                 "entry_status, score, award, judge_notes, created_at, updated_at, category_place, bos_place) "
                 f"SELECT {entry_id}, {c}, id, name, bjcp_style, batch_notes, {q(rnd.choice(statuses))}, {q(score)}, "
-                f"'None', '', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00', "
+                f"'None', {q(rnd.choice(['', '', 'Clean, crisp', 'Said \"wow\"', 'Line one\nline two', 'Café ¡olé!']))}, "
+                f"'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00', "
                 f"{q(rnd.choice(places))}, {q(rnd.choice(['None'] * 6 + ['1st', '2nd', 'HM 1st']))} FROM beers WHERE id = {b};")
             for _ in range(rnd.choice([0, 0, 1, 2, 3])):
                 vals = [rnd.choice([None, round(rnd.uniform(0, mx) * 4) / 4]) for mx in (12, 3, 20, 5, 10)]
@@ -328,6 +362,8 @@ def run_writes(py: str, cf: str, has_data: bool) -> list[str]:
         _, cb = get(cf + path)
         for line in diff(json.loads(pb), json.loads(cb), endpoint=path):
             problems.append(f"after writes {path}{line}")
+    # created_at / updated_at differ now, so the JSON export is compared before the writes only.
+    problems += compare_exports(py, cf, "after writes", False)
     return problems
 
 
@@ -401,6 +437,7 @@ def run_set(name: str, sql: str, tmp: Path) -> list[str]:
             cs, cb = get(f"http://127.0.0.1:{cf_port}{path}")
             if (ps, pb) != (cs, cb):
                 problems.append(f"{path}: Worker page differs from Python ({ps}/{len(pb)}B vs {cs}/{len(cb)}B)")
+        problems += compare_exports(f"http://127.0.0.1:{py_port}", f"http://127.0.0.1:{cf_port}", "before writes", True)
         for method, path in LATER_CALLS:
             cs, cb = get(f"http://127.0.0.1:{cf_port}{path}", method)
             if cs != 501 or "detail" not in json.loads(cb):
