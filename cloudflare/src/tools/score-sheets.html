@@ -22,7 +22,10 @@
     table.match { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
     table.match th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; }
     table.match td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: middle; }
-    table.match td.file { word-break: break-word; max-width: 360px; }
+    table.match { table-layout: fixed; }
+    table.match th:nth-child(1) { width: 38%; }
+    table.match th:nth-child(3) { width: 210px; }
+    table.match td.file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     table.match select { width: 100%; max-width: 520px; }
     .how { font-size: 0.75rem; white-space: nowrap; }
     .how-name { color: var(--success); }
@@ -159,6 +162,16 @@
     const attachedNames = (e) => new Set((e.score_sheets || []).map((s) => norm(s.original_filename)));
     // validate_and_detect_upload's clean name: what the file will be saved as.
     const savedName = (name) => name.replace(/[\x00-\x1f\x7f"\\/:*?<>|]+/g, "_").replace(/^[ .]+|[ .]+$/g, "") || "scoresheet";
+    // The name a sheet is saved under: BCOE&M's long page title taken off, e.g.
+    // "Helles 2025 Cup - Brew Competition Online Entry & Management.pdf" -> "Helles 2025 Cup.pdf".
+    function shortName(name) {
+      const i = name.lastIndexOf(".");
+      const ext = i > 0 ? name.slice(i) : "";
+      let base = i > 0 ? name.slice(0, i) : name;
+      base = base.replace(/\s*[-–]?\s*Brew Competition Online Entry\s*(?:&|and)\s*Manage?me?n?t\b(?:\.(?:png|pdf|jpe?g))?/gi, "").trim();
+      return (base || "scoresheet") + ext;
+    }
+    const isAttached = (e, name) => { const have = attachedNames(e); return have.has(norm(savedName(name))) || have.has(norm(savedName(shortName(name)))); };
 
     // ---------------------------------------------------------------- matching
     function matchAll(fileList) {
@@ -253,7 +266,7 @@
       // Already attached to that entry: skip.
       const entryById = new Map(entries.map((e) => [e.id, e]));
       for (const r of usable) {
-        if (r.entryId !== null && attachedNames(entryById.get(r.entryId)).has(norm(savedName(r.file.name)))) r.how = "skip";
+        if (r.entryId !== null && isAttached(entryById.get(r.entryId), r.file.name)) r.how = "skip";
       }
       render();
     }
@@ -319,7 +332,7 @@
               <thead><tr><th>File</th><th>Attach to</th><th>Match</th></tr></thead>
               <tbody>${list.map(({ r, i }) => `
                 <tr>
-                  <td class="file">${esc(r.file.name)}</td>
+                  <td class="file" title="${esc(r.path)}">${esc(shortName(r.file.name))}</td>
                   <td>${r.how === "type" ? "" : `<select class="input" data-row="${i}">${entryOptions(r.entryId, f.compId)}</select>`}</td>
                   <td class="how ${HOW[r.how][0]}">${HOW[r.how][1]}</td>
                 </tr>`).join("")}
@@ -341,7 +354,7 @@
         r.entryId = t.value ? Number(t.value) : null;
         r.how = r.entryId === null ? "none" : "guess";
         const e = entries.find((x) => x.id === r.entryId);
-        if (e && attachedNames(e).has(norm(savedName(r.file.name)))) r.how = "skip";
+        if (e && isAttached(e, r.file.name)) r.how = "skip";
         render();
       }
     });
@@ -372,7 +385,7 @@
       for (const r of ready) {
         $("progress").textContent = `Uploading ${done + 1} of ${ready.length}: ${r.file.name}`;
         const form = new FormData();
-        form.append("files", r.file, r.file.name);
+        form.append("files", r.file, shortName(r.file.name));
         try {
           const res = await fetch(`/api/entries/${r.entryId}/score-sheets`, { method: "POST", body: form });
           if (!res.ok) {
