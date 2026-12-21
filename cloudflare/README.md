@@ -18,9 +18,9 @@ It adds to Nic's app without changing it:
 
 | Stage | What works | State |
 | --- | --- | --- |
-| 1 | Every tab, Help, Results, read-only. Saving shows "not available yet". | Done |
-| 2 | Adding, editing and deleting competitions, beers, entries, profile | Next |
-| 3 | Score sheet uploads (R2), exports, ZIP backup and restore, calendar feed, comp import | |
+| 1 | Every tab, Help, Results | Done |
+| 2 | Adding, editing and deleting competitions, beers, entries, judge scores, profile | Done |
+| 3 | Score sheet uploads (R2), exports, ZIP backup, calendar feed, comp import (restore stays off) | Next |
 | 4 | Cloudflare Access login, your own address, your history loaded from Google Sheets | |
 
 ## One-time setup (Cloudflare dashboard, about 10 minutes)
@@ -69,11 +69,14 @@ npm test             # parity test: Worker vs Python app (needs pip install -r r
    | Python file | Port to |
    | --- | --- |
    | `app/logic.py` | `src/logic.js` (same function names, camelCase) |
-   | `app/main.py` `_load_full_state` and routes | `src/state.js`, `src/worker.js` |
+   | `app/main.py` `_load_full_state` and read routes | `src/state.js`, `src/worker.js` |
+   | `app/main.py` Pydantic models | `src/models.js` |
+   | `app/main.py` write routes, `app/db.py` write functions | `src/writes.js` |
    | `app/db.py` new column or table | a new file in `migrations/` (`0002_...sql`) |
    | `app/guide.py` | `src/guide.js` |
 
-4. Run `npm test`. It loads the same data into both versions and fails on any difference,
+4. Run `npm test`. It loads the same data into both versions, sends both the same set of
+   saves (good and bad ones), and fails on any difference in answers or stored rows,
    including a database column that's missing a migration. The GitHub Action
    `.github/workflows/cloudflare.yml` runs the same check on every push and pull request.
 

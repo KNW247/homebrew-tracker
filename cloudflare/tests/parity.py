@@ -40,9 +40,12 @@ JSON_PATHS = ["/api/health", "/api/dashboard", "/api/competitions", "/api/beers"
 SAME_BYTES_PATHS = ["/", "/guide", "/static/app.js", "/static/styles.css", "/static/favicon.svg"]
 # Keys only the Worker adds; the Python app may gain them later.
 WORKER_ONLY_KEYS = {("/api/health", "platform")}
-WRITE_CALLS = [("POST", "/api/competitions"), ("PUT", "/api/competitions/1"),
-               ("PATCH", "/api/competitions/1/flags"), ("DELETE", "/api/beers/1"),
-               ("POST", "/api/entries"), ("PUT", "/api/profile"), ("POST", "/api/restore")]
+# Not on Cloudflare yet (stage 3): the Worker must answer 501 with a message.
+LATER_CALLS = [("POST", "/api/restore"), ("POST", "/api/competitions/import"),
+               ("POST", "/api/entries/1/score-sheets"), ("DELETE", "/api/score-sheets/1"),
+               ("GET", "/api/export/json"), ("GET", "/api/backup"), ("GET", "/api/calendar.ics")]
+# Set when the row is written, so they differ between the two servers.
+CLOCK_KEYS = {"created_at", "updated_at"}
 TABLES = ["competitions", "beers", "entries", "score_sheets", "judge_scores", "app_settings"]
 
 
@@ -52,8 +55,14 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def get(url: str, method: str = "GET") -> tuple[int, bytes]:
-    req = urllib.request.Request(url, method=method, data=b"{}" if method != "GET" else None,
+def get(url: str, method: str = "GET", body: object = None) -> tuple[int, bytes]:
+    if body is None:
+        data = b"{}" if method in ("POST", "PUT", "PATCH") else None
+    elif isinstance(body, bytes):
+        data = body
+    else:
+        data = json.dumps(body).encode()
+    req = urllib.request.Request(url, method=method, data=data,
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
@@ -160,6 +169,8 @@ def diff(a, b, path="", out=None, endpoint=""):
         for k in sorted(set(a) | set(b)):
             if (endpoint, k) in WORKER_ONLY_KEYS and path == "":
                 continue
+            if k in CLOCK_KEYS:
+                continue
             if k not in a:
                 out.append(f"{path}/{k}: only in Worker")
             elif k not in b:
@@ -180,6 +191,137 @@ def diff(a, b, path="", out=None, endpoint=""):
     elif a != b:
         out.append(f"{path}: Python {a!r}, Worker {b!r}")
     return out
+
+
+# ---------------------------------------------------------------- saving changes
+
+def write_steps(has_data: bool):
+    """Requests the screens make, plus bad ones. Each step is (method, path, body), where path
+    and body may be functions of the ids the Python app handed back in earlier steps."""
+    comp = {"name": "  Parity Cup ", "organizer": "Club", "location": "CA", "website_url": "https://x.test/",
+            "shipping_deadline": "2027-03-01", "judging_date": "2027-03-20", "prep_lead_days": "30",
+            "ship_lead_days": 4, "delivery_method": "Drop-off", "manual_status": "Auto", "notes": "n",
+            "entered": "yes", "paid": 0, "entry_fee": "12.5", "bottles_per_entry": "", "shipping_cost": None}
+    steps = [
+        ("POST", "/api/competitions", comp, "comp"),
+        ("POST", "/api/competitions", {**comp, "name": "   "}),
+        ("POST", "/api/competitions", {**comp, "shipping_deadline": "2027-3-1"}),
+        ("POST", "/api/competitions", {**comp, "shipping_deadline": "20270301"}),
+        ("POST", "/api/competitions", {**comp, "judging_date": "2027-02-30"}),
+        ("POST", "/api/competitions", {**comp, "manual_status": "done"}),
+        ("POST", "/api/competitions", {**comp, "prep_lead_days": 400}),
+        ("POST", "/api/competitions", {k: v for k, v in comp.items() if k != "shipping_deadline"}),
+        ("POST", "/api/competitions", b"not json"),
+        ("POST", "/api/competitions", [1, 2]),
+        ("POST", "/api/competitions", {**comp, "name": "Second", "shipping_deadline": "2026-01-10",
+                                       "judging_date": None, "delivery_method": None}, "comp2"),
+        ("PUT", lambda i: f"/api/competitions/{i['comp']}", {**comp, "name": "Parity Cup Edited", "entry_fee": 0}),
+        ("PUT", "/api/competitions/999999", comp),
+        ("PATCH", lambda i: f"/api/competitions/{i['comp']}/flags", {"paid": True}),
+        ("PATCH", lambda i: f"/api/competitions/{i['comp']}/flags", {}),
+        ("PATCH", "/api/competitions/999999/flags", {}),
+        ("PUT", lambda i: f"/api/competitions/{i['comp2']}/archive", {"mode": "archived"}),
+        ("PUT", lambda i: f"/api/competitions/{i['comp2']}/archive", {"mode": "gone"}),
+        ("POST", "/api/beers", {"name": "Parity Pils", "bjcp_style": "5D German Pils", "batch_notes": "b",
+                                "status": "Brewing", "batch_number": " PT-1 ", "ready_days": "30"}, "beer"),
+        ("POST", "/api/beers", lambda i: {"name": "Parity Stout", "bjcp_style": "20C Imperial Stout",
+                                           "competition_ids": [i["comp"], i["comp2"], i["comp"]],
+                                           "bottles_packaged": 6}, "beer2"),
+        ("POST", "/api/beers", {"name": "Dup", "batch_number": "PT-1"}),
+        ("POST", "/api/beers", {"name": "Lost", "competition_ids": [999999]}),
+        ("POST", "/api/beers", {"name": "Bad", "ready_days": 0}),
+        ("POST", "/api/beers", {"name": "Bad", "status": "Drinking"}),
+        ("PUT", lambda i: f"/api/beers/{i['beer']}", {"name": "Parity Pils II", "bjcp_style": "5D German Pils"}),
+        ("PUT", lambda i: f"/api/beers/{i['beer2']}", {"name": "Parity Stout", "batch_number": "PT-1"}),
+        ("PUT", lambda i: f"/api/beers/{i['beer2']}", {"name": "Parity Stout", "batch_number": "",
+                                                        "status": "Packaged", "ready_days": None}),
+        ("PUT", "/api/beers/999999", {"name": "x"}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": " New Saison ",
+                                             "bjcp_style": "25B Saison", "entry_status": "Conditioning",
+                                             "score": "38.5", "category_place": "1st", "bos_place": "HM 2nd",
+                                             "judge_scores": [{"judge_name": " A ", "aroma": 10, "flavor": "15",
+                                                               "overall": ""}, {}]}, "entry"),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_id": i["beer2"]}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp2"], "beer_id": i["beer"],
+                                             "beer_status": "Packaged", "entry_status": "Shipped",
+                                             "award": "BOS"}, "entry2"),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"]}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x", "score": 51}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x", "score": "abc"}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x", "category_place": "4th"}),
+        ("POST", "/api/entries", {"competition_id": 999999, "beer_name": "x"}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_id": 999999}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x",
+                                             "judge_scores": [{"aroma": 13}]}),
+        ("PUT", lambda i: f"/api/entries/{i['entry']}", lambda i: {"competition_id": i["comp"], "beer_id": i["beer"],
+                                                                    "entry_status": "Judged", "award": "BOS",
+                                                                    "score": 41, "judge_scores": []}),
+        ("PUT", lambda i: f"/api/entries/{i['entry']}", lambda i: {"competition_id": i["comp"],
+                                                                    "beer_name": "Renamed Pils", "bjcp_style": "5D",
+                                                                    "entry_status": "Packaged", "judge_notes": "jn"}),
+        ("PUT", lambda i: f"/api/entries/{i['entry']}", lambda i: {"competition_id": i["comp"], "beer_id": i["beer2"]}),
+        ("PUT", "/api/entries/999999", lambda i: {"competition_id": i["comp"], "beer_name": "x"}),
+        ("PATCH", lambda i: f"/api/competitions/{i['comp']}/status", {"manual_status": "Shipped", "apply_to_entries": True}),
+        ("PATCH", lambda i: f"/api/competitions/{i['comp2']}/status", {"manual_status": "judged", "apply_to_entries": "true"}),
+        ("PATCH", "/api/competitions/999999/status", {"manual_status": "auto"}),
+        ("POST", lambda i: f"/api/competitions/{i['comp2']}/entries", lambda i: {"beer_ids": [i["beer2"], i["beer"], i["beer2"]]}),
+        ("POST", lambda i: f"/api/competitions/{i['comp2']}/entries", {"beer_ids": []}),
+        ("POST", lambda i: f"/api/competitions/{i['comp2']}/entries", {"beer_ids": [999999]}),
+        ("PUT", "/api/profile", {"name": " Doug  ", "email": "d@x.test", "clubs": "Kölsch Club", "extra": 1,
+                                 "aha_number": 12345}),
+        ("PUT", "/api/profile", {"phone": "x" * 51}),
+        ("GET", "/api/competitions/1", None),
+        ("DELETE", "/api/profile", None),
+        ("PUT", lambda i: f"/api/beers/{i['beer']}/archive", {"mode": "active"}),
+        ("DELETE", lambda i: f"/api/beers/{i['beer2']}", None),
+        ("DELETE", lambda i: f"/api/beers/{i['beer2']}?force=maybe", None),
+        ("DELETE", lambda i: f"/api/beers/{i['beer2']}?force=1", None),
+        ("DELETE", "/api/beers/999999", None),
+        ("DELETE", lambda i: f"/api/entries/{i['entry2']}", None),
+        ("DELETE", lambda i: f"/api/entries/{i['entry2']}", None),
+        ("DELETE", lambda i: f"/api/competitions/{i['comp2']}/entries", None),
+        ("DELETE", lambda i: f"/api/competitions/{i['comp2']}", None),
+        ("DELETE", lambda i: f"/api/competitions/{i['comp2']}", None),
+    ]
+    if has_data:
+        steps += [
+            ("PUT", "/api/beers/1", {"name": "Edited first beer", "bjcp_style": "1A", "status": "Planned"}),
+            ("PUT", "/api/competitions/1", {**comp, "manual_status": "judged"}),
+            ("DELETE", "/api/competitions/2", None),
+            ("DELETE", "/api/beers", None),
+        ]
+    return steps
+
+
+def run_writes(py: str, cf: str, has_data: bool) -> list[str]:
+    problems: list[str] = []
+    ids: dict = {}
+    for n, step in enumerate(write_steps(has_data)):
+        method, path, body = step[:3]
+        path = path(ids) if callable(path) else path
+        body = body(ids) if callable(body) else body
+        ps, pb = get(py + path, method, body)
+        cs, cb = get(cf + path, method, body)
+        label = f"write {n} {method} {path}"
+        if ps != cs:
+            problems.append(f"{label}: status Python {ps}, Worker {cs}: {pb[:200]!r} / {cb[:200]!r}")
+            continue
+        pj, cj = json.loads(pb), json.loads(cb)
+        # Pydantic's 422 details carry its own error types and links; the status is what counts.
+        if ps == 422:
+            if not (isinstance(cj.get("detail"), list) and cj["detail"] and cj["detail"][0].get("msg")):
+                problems.append(f"{label}: Worker 422 without a readable message")
+            continue
+        for line in diff(pj, cj):
+            problems.append(f"{label}{line}")
+        if len(step) > 3 and ps < 300:
+            ids[step[3]] = pj["id"]
+    for path in JSON_PATHS:
+        _, pb = get(py + path)
+        _, cb = get(cf + path)
+        for line in diff(json.loads(pb), json.loads(cb), endpoint=path):
+            problems.append(f"after writes {path}{line}")
+    return problems
 
 
 def table_columns_python(db_path: Path) -> dict:
@@ -252,15 +394,28 @@ def run_set(name: str, sql: str, tmp: Path) -> list[str]:
             cs, cb = get(f"http://127.0.0.1:{cf_port}{path}")
             if (ps, pb) != (cs, cb):
                 problems.append(f"{path}: Worker page differs from Python ({ps}/{len(pb)}B vs {cs}/{len(cb)}B)")
-        for method, path in WRITE_CALLS:
+        for method, path in LATER_CALLS:
             cs, cb = get(f"http://127.0.0.1:{cf_port}{path}", method)
             if cs != 501 or "detail" not in json.loads(cb):
                 problems.append(f"{method} {path}: Worker should answer 501 with a message, got {cs}")
+        problems += run_writes(f"http://127.0.0.1:{py_port}", f"http://127.0.0.1:{cf_port}", bool(sql))
     finally:
         py.terminate()
         os.killpg(cf.pid, signal.SIGTERM)
         py.wait(10)
         cf.wait(10)
+    # The stored rows themselves, clock columns aside, must match too.
+    conn = sqlite3.connect(py_db)
+    conn.row_factory = sqlite3.Row
+    for t in TABLES:
+        py_rows = [{k: r[k] for k in r.keys() if k not in CLOCK_KEYS | {"uploaded_at"}}
+                   for r in conn.execute(f"SELECT * FROM {t} ORDER BY rowid")]
+        out = wrangler("d1", "execute", "DB", "--json", "--command", f"SELECT * FROM {t} ORDER BY rowid", persist=persist)
+        cf_rows = [{k: v for k, v in r.items() if k not in CLOCK_KEYS | {"uploaded_at"}}
+                   for r in json.loads(out)[0]["results"]]
+        for line in diff(py_rows, cf_rows):
+            problems.append(f"table {t}{line}")
+    conn.close()
     return problems
 
 

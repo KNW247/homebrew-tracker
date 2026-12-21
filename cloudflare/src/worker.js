@@ -4,12 +4,14 @@
 // same /api requests with the same JSON, so one front end runs on both. The Python app in
 // app/ is the reference: when it changes upstream, port the change here (see README.md).
 //
-// Stage 1: read-only. Every request that would save, upload or export gets a clear
-// "not available yet" message instead.
+// Stage 2: reads and saves (src/writes.js). Score sheets, exports, backups, the calendar
+// feed and importing a competition from its web page still get a clear "not available
+// yet" message.
 
 import { APP_VERSION, PLATFORM } from "./version.js";
 import { loadFullState, settingsFrom } from "./state.js";
 import { renderGuide } from "./guide.js";
+import { handleWrite, writePathMatches } from "./writes.js";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -19,13 +21,19 @@ const json = (data, status = 200) =>
 
 const detail = (status, message) => json({ detail: message }, status);
 
-const NOT_YET_SAVE =
-  "Saving changes isn't available on the Cloudflare version yet. It's coming in the next stage.";
 const NOT_YET_FILES =
   "Score sheets, exports, backups and the calendar feed aren't available on the Cloudflare version yet.";
 
 // GET requests that need files, ZIPs or the calendar: stage 3.
 const LATER_GETS = [/^\/api\/score-sheets\/\d+$/, /^\/api\/export\/(json|csv)$/, /^\/api\/backup$/, /^\/api\/calendar\.ics$/];
+// Saves that need file storage or fetching other sites: stage 3.
+const LATER_WRITES = [
+  ["POST", /^\/api\/entries\/\d+\/score-sheets$/],
+  ["DELETE", /^\/api\/score-sheets\/\d+$/],
+  ["POST", /^\/api\/competitions\/import$/],
+  ["POST", /^\/api\/restore$/],
+];
+const READ_PATHS = ["/api/health", "/api/dashboard", "/api/competitions", "/api/entries", "/api/beers", "/api/metrics", "/api/profile"];
 
 async function handleApi(request, env, path) {
   const method = request.method;
@@ -51,10 +59,16 @@ async function handleApi(request, env, path) {
     };
     if (path in reads) return json(reads[path](await loadFullState(env)));
     if (LATER_GETS.some((re) => re.test(path))) return detail(501, NOT_YET_FILES);
+    if (writePathMatches(path)) return detail(405, "Method Not Allowed");
     return detail(404, "Not Found");
   }
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) return detail(501, NOT_YET_SAVE);
-  return detail(405, "Method Not Allowed");
+  if (LATER_WRITES.some(([m, re]) => m === method && re.test(path))) return detail(501, NOT_YET_FILES);
+  const saved = await handleWrite(request, env, path, json);
+  if (saved) return saved;
+  if (READ_PATHS.includes(path) || writePathMatches(path) || LATER_GETS.some((re) => re.test(path))) {
+    return detail(405, "Method Not Allowed");
+  }
+  return detail(404, "Not Found");
 }
 
 function withCacheHeaders(response, path) {
