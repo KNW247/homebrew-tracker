@@ -1563,6 +1563,47 @@
       </section>`;
   }
 
+  // How each competition went, newest first: every competition with judged entries.
+  function renderByCompetition(results) {
+    if (!results.length) return "";
+    const comps = new Map(state.competitions.map((c) => [c.id, c]));
+    const groups = groupResults(results, (r) => r.competition_id);
+    const ids = [...groups.keys()].sort((a, b) => {
+      const da = groups.get(a)[0].date || "";
+      const db = groups.get(b)[0].date || "";
+      return db.localeCompare(da) || String(a).localeCompare(String(b));
+    });
+    const cell = (v) => (v ? String(v) : '<span class="muted-small">0</span>');
+    const bosText = (t) =>
+      [t.bos1 && `${t.bos1}× 1st`, t.bos2 && `${t.bos2}× 2nd`, t.bos3 && `${t.bos3}× 3rd`, t.bosHm && `${t.bosHm}× HM`]
+        .filter(Boolean)
+        .join(", ") || '<span class="muted-small">—</span>';
+    return `
+      <section class="results-panel">
+        <h3>Results by competition <span class="muted-small">(${ids.length}, newest first)</span></h3>
+        <div class="entries-table-wrap">
+          <table class="entries-table compact">
+            <thead><tr><th>Date</th><th>Competition</th><th>State</th><th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
+              <th>Best of Show</th><th title="Every placing counted, incl. HM and Best of Show">Total wins</th><th>Avg</th><th>Best</th></tr></thead>
+            <tbody>
+              ${ids
+                .map((id) => {
+                  const rows = groups.get(id);
+                  const t = tallyResults(rows);
+                  const c = comps.get(id) || {};
+                  const best = t.scores.length ? Math.max(...t.scores) : null;
+                  return `<tr><td>${escapeHtml(formatDate(rows[0].date))}</td><td>${escapeHtml(rows[0].competition_name)}</td>
+                    <td>${escapeHtml(c.location || "") || '<span class="muted-small">—</span>'}</td><td>${t.entries}</td>
+                    <td>${cell(t.first)}</td><td>${cell(t.second)}</td><td>${cell(t.third)}</td><td>${cell(t.hm)}</td>
+                    <td>${bosText(t)}</td><td><strong>${t.wins}</strong></td><td>${fmtScore(t.avg)}</td><td>${fmtScore(best)}</td></tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
   function renderBreakdowns(results) {
     if (!results.length) return "";
     const compState = new Map(state.competitions.map((c) => [c.id, (c.location || "").trim()]));
@@ -1613,10 +1654,10 @@
         <div class="results-columns">
           ${renderLeaderTable("Most medals by beer", m.by_beer, "Beer")}
           ${renderLeaderTable("Most medals by style", m.by_style, "Style")}
-          ${renderLeaderTable("Most medals by competition", m.by_competition, "Competition")}
           ${renderStyleAverages(m.by_style)}
           ${renderSectionAverages(m.section_averages)}
         </div>
+        ${renderByCompetition(results)}
         ${renderBreakdowns(results)}
         ${renderBatchGroups(m.batch_groups)}
         <section class="results-panel">
