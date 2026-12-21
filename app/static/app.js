@@ -1917,10 +1917,14 @@
         ${it.groups ? `<div class="muted-small mhp-groups">${Object.entries(it.groups).map(([k, v]) => `${escapeHtml(k)} ${v}`).join(" · ")}</div>` : ""}
       </li>`).join("") : "";
     const smlchShort = nb && nb.items.some((it) => it.groups && !it.met);
-    const near = (d.near_misses || []).map((st) => `
-      <tr${smlchShort && st.group ? ' class="mhp-hot"' : ""}>
-        <td>${escapeHtml(st.code)}</td><td>${escapeHtml(st.style)}</td><td>${st.score}</td>
-        <td>+${st.short}</td><td>${st.group ? escapeHtml(st.group) : ""}</td></tr>`).join("");
+    // Closest bumps: only the subcategories 1 or 2 points short, one line per score.
+    const nearRows = [1, 2].map((gap) => {
+      const list = (d.near_misses || []).filter((st) => st.short === gap);
+      if (!list.length) return "";
+      return `<div class="mhp-near"><span class="mhp-near-score">${nb.min_score - gap} <span class="muted-small">(+${gap})</span></span>
+        ${list.map((st) => `<span class="mhp-near-chip${smlchShort && st.group ? " mhp-hot" : ""}" title="${escapeHtml(st.category)}">${escapeHtml(st.code)} ${escapeHtml(st.style)}${st.group ? ` · ${escapeHtml(st.group)}` : ""}</span>`).join("")}</div>`;
+    }).join("");
+    const near = nearRows;
     const counts = d.score_counts || { thresholds: [], rows: [] };
     const awards = [...(d.awards || [])].sort((a, b) => (b.count / b.target) - (a.count / a.target));
     const scoreClass = (v) => (v >= 43 ? "s43" : v >= 38 ? "s38" : v >= 30 ? "s30" : v >= 21 ? "s21" : "s0");
@@ -1949,10 +1953,9 @@
           <h3>Next bump: ${escapeHtml(nb.rank)} <span class="muted-small">(score sheets of ${nb.min_score} or more)</span></h3>
           ${nb.met ? `<p class="mhp-met">You meet every requirement. MHP should move you up at their next update.</p>` : ""}
           <ul class="mhp-checklist">${bumpRows}</ul>
-          ${near ? `<h4>Closest bumps: subcategories just under ${nb.min_score}</h4>
-            <p class="muted-small">A ${nb.min_score} in any of these adds to your count${smlchShort ? "; the highlighted ones (lager, sour, mead, cider, historical) also help the lager/sour/mead/cider/historical requirement" : ""}.</p>
-            <div class="entries-table-wrap"><table class="entries-table"><thead><tr><th>Sub</th><th>Style</th><th>Best</th><th>To go</th><th>Group</th></tr></thead>
-            <tbody>${near}</tbody></table></div>` : ""}
+          ${near ? `<h4>Closest bumps</h4>
+            ${near}
+            ${smlchShort ? `<p class="muted-small">Highlighted: a ${nb.min_score} there also covers the lager/sour/mead/cider/historical requirement.</p>` : ""}` : ""}
         </section>` : ""}
 
         <section class="results-panel">
