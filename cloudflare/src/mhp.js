@@ -111,7 +111,7 @@ export function parseMhp(sheets) {
   }
   out.rank_table = parseRankTable(sheets.Scoretable || []);
   out.next_bump = nextBump(out);
-  out.near_misses = nearMisses(out);
+  out.joat = jackOfAllTrades(out);
   return out;
 }
 
@@ -166,27 +166,22 @@ function nextBump(data) {
   return { rank: rule.rank, min_score: rule.min_score, items, met: items.every((i) => i.met) };
 }
 
-// Lager subcategories in the BJCP guidelines (Baltic Porter left out: it may be an ale).
-const LAGER_CODES = new Set(["1A", "1B", "2A", "2B", "2C", "3A", "3B", "3C", "3D", "4A", "4B", "4C", "5A", "5C", "5D",
-  "6A", "6B", "6C", "7A", "8A", "8B", "9A", "9B"]);
-function groupOf(code) {
-  const c = code.toUpperCase().replace(/^0+/, "");
-  if (c.startsWith("M")) return "mead";
-  if (c.startsWith("C")) return "cider";
-  if (/^27/.test(c)) return "historical";
-  if (/^(23|28)/.test(c)) return "sour";
-  if (LAGER_CODES.has(c)) return "lager";
-  return null;
-}
-
-// Subcategories within a few points of the next rank's minimum: the closest bumps.
-function nearMisses(data) {
-  const target = data.next_bump ? data.next_bump.min_score : null;
-  if (!target) return [];
-  return data.styles
-    .filter((st) => st.score > 0 && st.score < target && st.score >= target - 5)
-    .map((st) => ({ ...st, short: target - st.score, group: groupOf(st.code) }))
-    .sort((a, b) => a.short - b.short || a.code.localeCompare(b.code, undefined, { numeric: true }));
+// Jack of All Trades: one 30+ score sheet in every category. The categories still missing one.
+function jackOfAllTrades(data) {
+  const award = data.awards.find((a) => /^jack of all trades/i.test(a.name));
+  const cats = new Map();
+  for (const st of data.styles) {
+    const c = cats.get(st.category) || { category: st.category, best: 0, codes: [] };
+    c.best = Math.max(c.best, st.score);
+    c.codes.push(st.code);
+    cats.set(st.category, c);
+  }
+  const missing = [...cats.values()].filter((c) => c.best < 30);
+  return {
+    target: award ? award.target : cats.size,
+    count: award ? award.count : cats.size - missing.length,
+    missing: missing.map((c) => ({ category: c.category, best: c.best, codes: c.codes })),
+  };
 }
 
 async function downloadWorkbook(fileId, env) {

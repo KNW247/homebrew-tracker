@@ -1916,15 +1916,6 @@
         <span class="mhp-gap">${it.met ? "Met" : `Need ${it.short} more`}</span>
         ${it.groups ? `<div class="muted-small mhp-groups">${Object.entries(it.groups).map(([k, v]) => `${escapeHtml(k)} ${v}`).join(" · ")}</div>` : ""}
       </li>`).join("") : "";
-    const smlchShort = nb && nb.items.some((it) => it.groups && !it.met);
-    // Closest bumps: only the subcategories 1 or 2 points short, one line per score.
-    const nearRows = [1, 2].map((gap) => {
-      const list = (d.near_misses || []).filter((st) => st.short === gap);
-      if (!list.length) return "";
-      return `<div class="mhp-near"><span class="mhp-near-score">${nb.min_score - gap} <span class="muted-small">(+${gap})</span></span>
-        ${list.map((st) => `<span class="mhp-near-chip${smlchShort && st.group ? " mhp-hot" : ""}" title="${escapeHtml(st.category)}">${escapeHtml(st.code)} ${escapeHtml(st.style)}${st.group ? ` · ${escapeHtml(st.group)}` : ""}</span>`).join("")}</div>`;
-    }).join("");
-    const near = nearRows;
     const counts = d.score_counts || { thresholds: [], rows: [] };
     const awards = [...(d.awards || [])].sort((a, b) => (b.count / b.target) - (a.count / a.target));
     const scoreClass = (v) => (v >= 43 ? "s43" : v >= 38 ? "s38" : v >= 30 ? "s30" : v >= 21 ? "s21" : "s0");
@@ -1953,9 +1944,12 @@
           <h3>Next bump: ${escapeHtml(nb.rank)} <span class="muted-small">(score sheets of ${nb.min_score} or more)</span></h3>
           ${nb.met ? `<p class="mhp-met">You meet every requirement. MHP should move you up at their next update.</p>` : ""}
           <ul class="mhp-checklist">${bumpRows}</ul>
-          ${near ? `<h4>Closest bumps</h4>
-            ${near}
-            ${smlchShort ? `<p class="muted-small">Highlighted: a ${nb.min_score} there also covers the lager/sour/mead/cider/historical requirement.</p>` : ""}` : ""}
+        </section>` : ""}
+
+        ${d.joat && d.joat.missing.length ? `<section class="results-panel">
+          <h3>Jack of All Trades: ${d.joat.count} of ${d.joat.target} <span class="muted-small">(a 30+ in every category)</span></h3>
+          <p>Need a 30+ in <strong>${d.joat.missing.length} more categor${d.joat.missing.length === 1 ? "y" : "ies"}</strong>:</p>
+          <div class="mhp-near">${d.joat.missing.map((c) => `<span class="mhp-near-chip" title="Best so far: ${c.best || "none"}">${escapeHtml(c.category)} <span class="muted-small">${escapeHtml(c.codes.length > 1 ? `${c.codes[0]}–${c.codes[c.codes.length - 1]}` : c.codes[0])}</span></span>`).join("")}</div>
         </section>` : ""}
 
         <section class="results-panel">
