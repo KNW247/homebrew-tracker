@@ -1358,7 +1358,7 @@
       </svg>`;
   }
 
-  function renderLeaderTable(title, rows, nameLabel) {
+  function renderLeaderTable(title, rows, nameLabel, limit = 10) {
     if (!rows.length) return "";
     return `
       <section class="results-panel">
@@ -1368,7 +1368,7 @@
             <thead><tr><th>${escapeHtml(nameLabel)}</th><th>Judged</th><th>Medals</th><th>All placings</th><th>BOS</th><th>Medal rate</th><th>Avg</th></tr></thead>
             <tbody>
               ${rows
-                .slice(0, 10)
+                .slice(0, limit)
                 .map(
                   (r) => `<tr><td>${escapeHtml(r.name)}</td><td>${r.entries}</td><td><strong>${r.medals}</strong></td>
                     <td>${r.placings}</td><td>${r.bos}</td><td>${fmtPct(r.medal_rate)}</td><td>${fmtScore(r.avg_score)}</td></tr>`
@@ -1611,12 +1611,16 @@
     ["competition", "Competition"],
     ["year", "Year"],
     ["state", "State"],
+    ["beer", "Beer"],
+    ["style", "Style"],
     ["style-year", "Style by year"],
+    ["style-avg", "Average score by style"],
+    ["batches", "Batch comparison"],
+    ["all", "All results"],
   ];
   let resultsBreakdown = loadStored(BREAKDOWN_KEY, "competition");
 
-  function renderBreakdownPanel(results) {
-    if (!results.length) return "";
+  function renderBreakdownPanel(results, m) {
     if (!BREAKDOWNS.some(([key]) => key === resultsBreakdown)) resultsBreakdown = "competition";
     const compState = new Map(state.competitions.map((c) => [c.id, (c.location || "").trim()]));
     const stateOf = (r) => compState.get(r.competition_id) || "No state";
@@ -1628,7 +1632,13 @@
           keys.sort((a, b) => tallyResults(groups.get(b)).wins - tallyResults(groups.get(a)).wins || a.localeCompare(b))
         ),
       "style-year": () => renderStyleByYear(results),
-    }[resultsBreakdown]();
+      beer: () => renderLeaderTable("Medals by beer", m.by_beer, "Beer", Infinity),
+      style: () => renderLeaderTable("Medals by style", m.by_style, "Style", Infinity),
+      "style-avg": () => renderStyleAverages(m.by_style),
+      batches: () => renderBatchGroups(m.batch_groups),
+      all: () => renderAllResults(results),
+    }[resultsBreakdown]() ||
+      `<section class="results-panel"><p class="muted-small">No judged entries match. Mark a competition Judged and enter scores and places to see results here.</p></section>`;
     return `
       <div class="breakdown-panel">
         <label class="breakdown-picker">
@@ -1639,6 +1649,29 @@
         </label>
         ${body}
       </div>`;
+  }
+
+  function renderAllResults(results) {
+    return `
+        <section class="results-panel">
+          <h3>All results <span class="muted-small">(${results.length})</span></h3>
+          ${
+            results.length
+              ? `<div class="entries-table-wrap"><table class="entries-table compact">
+                  <thead><tr><th>Date</th><th>Beer</th><th>Style</th><th>Competition</th><th>Score</th><th>Placing</th><th></th></tr></thead>
+                  <tbody>
+                    ${results
+                      .map(
+                        (r) => `<tr><td>${escapeHtml(formatDate(r.date))}</td><td>${escapeHtml(r.beer_name)}</td>
+                          <td>${escapeHtml(r.bjcp_style) || "—"}</td><td>${escapeHtml(r.competition_name)}</td>
+                          <td>${fmtScore(r.score)}</td><td>${placeBadges(r) || '<span class="muted-small">—</span>'}</td>
+                          <td><button class="btn btn-ghost btn-sm" type="button" data-action="edit-entry" data-entry-id="${r.entry_id}">Edit</button></td></tr>`
+                      )
+                      .join("")}
+                  </tbody></table></div>`
+              : `<p class="muted-small">No judged entries match. Mark a competition Judged and enter scores and places to see results here.</p>`
+          }
+        </section>`;
   }
 
   function renderResultsView() {
@@ -1676,33 +1709,8 @@
           <h3>Score trend</h3>
           ${renderTrendChart(m.score_trend)}
         </section>
-        <div class="results-columns">
-          ${renderLeaderTable("Most medals by beer", m.by_beer, "Beer")}
-          ${renderLeaderTable("Most medals by style", m.by_style, "Style")}
-          ${renderStyleAverages(m.by_style)}
-          ${renderSectionAverages(m.section_averages)}
-        </div>
-        ${renderBreakdownPanel(results)}
-        ${renderBatchGroups(m.batch_groups)}
-        <section class="results-panel">
-          <h3>All results <span class="muted-small">(${results.length})</span></h3>
-          ${
-            results.length
-              ? `<div class="entries-table-wrap"><table class="entries-table compact">
-                  <thead><tr><th>Date</th><th>Beer</th><th>Style</th><th>Competition</th><th>Score</th><th>Placing</th><th></th></tr></thead>
-                  <tbody>
-                    ${results
-                      .map(
-                        (r) => `<tr><td>${escapeHtml(formatDate(r.date))}</td><td>${escapeHtml(r.beer_name)}</td>
-                          <td>${escapeHtml(r.bjcp_style) || "—"}</td><td>${escapeHtml(r.competition_name)}</td>
-                          <td>${fmtScore(r.score)}</td><td>${placeBadges(r) || '<span class="muted-small">—</span>'}</td>
-                          <td><button class="btn btn-ghost btn-sm" type="button" data-action="edit-entry" data-entry-id="${r.entry_id}">Edit</button></td></tr>`
-                      )
-                      .join("")}
-                  </tbody></table></div>`
-              : `<p class="muted-small">No judged entries match. Mark a competition Judged and enter scores and places to see results here.</p>`
-          }
-        </section>
+        ${renderSectionAverages(m.section_averages)}
+        ${renderBreakdownPanel(results, m)}
       </div>`;
   }
 
