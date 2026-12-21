@@ -1459,3 +1459,5 @@ tr.is-archived td:last-child { opacity: 1; }
 .breakdown-picker select { width: auto; min-width: 180px; }
 .results-yearbar { display: flex; justify-content: flex-end; }
 .tally-total td { border-top: 1px solid var(--border); }
+.chart-median { stroke: var(--text, #e6e6e6); stroke-width: 1.5; stroke-dasharray: 6 5; opacity: 0.75; pointer-events: none; }
+.chart-median-label { fill: var(--text, #e6e6e6); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--bg-card, #1f2229); stroke-width: 4px; pointer-events: none; }

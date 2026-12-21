@@ -1345,6 +1345,10 @@
         <text class="chart-axis" x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
     }
     const path = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.score).toFixed(1)}`).join(" ");
+    // Median: the middle score, so a few very low or high scores don't pull it around.
+    const sorted = [...scores].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
     const first = points[0].date;
     const last = points[points.length - 1].date;
     const dots = points
@@ -1361,6 +1365,8 @@
         ${grid.join("")}
         <path class="chart-line" d="${path}" />
         ${dots}
+        <line class="chart-median" x1="${pad.l}" x2="${W - pad.r}" y1="${y(median)}" y2="${y(median)}"><title>Median ${median.toFixed(1)}</title></line>
+        <text class="chart-median-label" x="${W - pad.r - 4}" y="${y(median) - 5}" text-anchor="end">Median ${median.toFixed(1)}</text>
         <text class="chart-axis" x="${pad.l}" y="${H - 8}">${escapeHtml(formatDate(first))}</text>
         <text class="chart-axis" x="${W - pad.r}" y="${H - 8}" text-anchor="end">${escapeHtml(formatDate(last))}</text>
       </svg>`;
@@ -1681,8 +1687,8 @@
     return `
       <div class="breakdown-panel">
         <label class="breakdown-picker">
-          <span>Dig deeper</span>
-          <select class="input" data-action="results-breakdown" aria-label="Dig deeper">
+          <span>View</span>
+          <select class="input" data-action="results-breakdown" aria-label="View">
             ${BREAKDOWN_GROUPS.map(
               ([group, items]) => `<optgroup label="${group}">${items
                 .map(([key, label]) => `<option value="${key}"${key === resultsBreakdown ? " selected" : ""}>${label}</option>`)
