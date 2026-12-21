@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bulk score sheets · Homebrew Competition Tracker</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .tool { max-width: 1200px; margin: 0 auto; padding: 24px 20px 60px; }
+    .tool h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    .tool .lead { color: var(--text-muted); margin: 0 0 18px; }
+    .step { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+    .step h2 { font-size: 1rem; margin: 0 0 10px; }
+    .pick-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .summary { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 0; font-size: 0.9rem; }
+    .summary strong { color: var(--text); }
+    .folder { border-top: 1px solid var(--border); padding: 14px 0 4px; }
+    .folder-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 8px; }
+    .folder-name { font-weight: 700; }
+    .folder select { max-width: 420px; }
+    table.match { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table.match th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; }
+    table.match td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: middle; }
+    table.match td.file { word-break: break-word; max-width: 360px; }
+    table.match select { width: 100%; max-width: 520px; }
+    .how { font-size: 0.75rem; white-space: nowrap; }
+    .how-name { color: var(--success); }
+    .how-guess { color: var(--warn); }
+    .how-none, .how-skip { color: var(--text-muted); }
+    .progress { margin-top: 10px; font-size: 0.9rem; }
+    .errors { color: var(--danger); font-size: 0.85rem; margin-top: 8px; white-space: pre-line; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="tool">
+    <p><a href="/" class="muted-small">← Back to the tracker</a></p>
+    <h1>Bulk score sheets</h1>
+    <p class="lead">Attach a folder of score sheets (PDF, PNG, JPG) to your entries in one go. Nothing uploads until you check the matches and click Upload.</p>
+
+    <section class="step">
+      <h2>1. Choose the folder</h2>
+      <div class="pick-row">
+        <label class="btn btn-primary">Choose folder…<input id="pickFolder" type="file" webkitdirectory multiple class="hidden" /></label>
+        <label class="btn btn-secondary">…or choose files<input id="pickFiles" type="file" multiple accept=".pdf,.png,.jpg,.jpeg" class="hidden" /></label>
+        <span id="pickStatus" class="muted-small">Each subfolder is matched to a competition by its name. Files are matched to entries by the file name in an entry's notes ("Score sheet file: …"), then by beer and style.</span>
+      </div>
+    </section>
+
+    <section id="reviewStep" class="step hidden">
+      <h2>2. Check the matches</h2>
+      <div id="summary" class="summary"></div>
+      <div class="pick-row" style="margin-top:10px">
+        <label class="check-inline"><input id="showAll" type="checkbox" /> <span>Show files that won't be uploaded</span></label>
+      </div>
+      <div id="folders"></div>
+    </section>
+
+    <section id="uploadStep" class="step hidden">
+      <h2>3. Upload</h2>
+      <div class="pick-row">
+        <button id="btnUpload" class="btn btn-primary" type="button">Upload</button>
+        <span id="uploadCount" class="muted-small"></span>
+      </div>
+      <div id="progress" class="progress"></div>
+      <div id="errors" class="errors"></div>
+    </section>
+  </main>
+
+  <script>
+  (() => {
+    "use strict";
+    const ALLOWED = [".pdf", ".png", ".jpg", ".jpeg"];
+    const STOP = new Set(("the and of a an brew brewing competition online entry management homebrew home beer beers " +
+      "championship regional cup open classic comp competitions scoresheet scoresheets score sheet sheets bjcp pdf png jpg jpeg " +
+      "copy america_s city fair festival fest club society guild round final rnd").split(" "));
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    let comps = [];
+    let entries = [];
+    let compById = new Map();
+    let rows = [];      // { file, path, folder, ext, entryId, how }
+    let folders = [];   // { key, label, compId, guessed }
+
+    // ---------------------------------------------------------------- text matching
+    const norm = (s) => String(s || "").normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ").replace(/\s+\./g, ".");
+    const stem = (name) => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(0, i) : name; };
+    const tokens = (s) => (norm(s).replace(/_/g, " ").match(/[\p{L}\p{N}]+/gu) || []).filter((t) => !STOP.has(t) && t.length >= 2);
+    const bigrams = (t) => { const out = []; for (let i = 0; i < t.length - 1; i++) out.push(t.slice(i, i + 2)); return out.length ? out : [t]; };
+    function dice(a, b) {
+      if (a === b) return 1;
+      const A = bigrams(a); const B = bigrams(b).slice();
+      let hit = 0;
+      for (const x of A) { const i = B.indexOf(x); if (i >= 0) { hit++; B.splice(i, 1); } }
+      return (2 * hit) / (A.length + bigrams(b).length);
+    }
+    // The best single-word hit between two texts, counting only real words (4+ letters).
+    function bestWord(a, b) {
+      const ta = tokens(a).filter((t) => t.length >= 4 && !/^\d+$/.test(t));
+      const tb = tokens(b).filter((t) => t.length >= 4 && !/^\d+$/.test(t));
+      let best = 0;
+      for (const x of ta) for (const y of tb) best = Math.max(best, dice(x, y));
+      return best;
+    }
+    // How well the words of `a` are found in `b`, 0..1.
+    function similarity(a, b) {
+      const ta = tokens(a); const tb = tokens(b);
+      if (!ta.length || !tb.length) return 0;
+      return ta.reduce((s, x) => s + Math.max(...tb.map((y) => dice(x, y))), 0) / ta.length;
+    }
+    const yearsIn = (s) => (String(s).match(/\b(?:20)?(\d{2})\b/g) || []).map((y) => Number(y.slice(-2))).filter((y) => y >= 15 && y <= 40);
+    const compYear = (c) => Number(String(c.judging_date || c.shipping_deadline || "").slice(2, 4)) || null;
+    const compLabel = (c) => `${c.name} (${(c.judging_date || c.shipping_deadline || "").slice(0, 4)})`;
+
+    // Initials of a competition's name: "America's Finest City" -> "afc", "Beer for Boobs" -> "bfb" (and "b4b").
+    function initials(name) {
+      const words = (String(name).toLowerCase().replace(/'s\b/g, "").match(/[\p{L}\p{N}]+/gu) || []).filter((w) => !/^\d+$/.test(w));
+      const all = words.map((w) => w[0]).join("");
+      const noSmall = words.filter((w) => !["the", "of", "and", "a"].includes(w)).map((w) => w[0]).join("");
+      return [all, noSmall, all.replace(/f/g, "4")];
+    }
+
+    function guessComp(folderPath) {
+      const parts = folderPath.split("/").filter(Boolean);
+      if (!parts.length) return null;
+      const name = parts[parts.length - 1];
+      const years = yearsIn(parts.join(" "));
+      const words = tokens(name).filter((t) => !/^\d+$/.test(t));
+      let best = null; let bestScore = 0; let second = 0;
+      for (const c of comps) {
+        const plain = (x) => String(x).replace(/\d+/g, " ");
+        let s = Math.max(similarity(plain(name), plain(c.name)), similarity(plain(c.name), plain(name)));
+        // A short folder name made of initials: AFC, RTB, MF, KOTM...
+        if (words.length === 1 && words[0].length >= 2 && words[0].length <= 5 &&
+            initials(c.name).some((i) => i === words[0] || (i.startsWith(words[0]) && words[0].length >= 2))) {
+          s = Math.max(s, 0.9);
+        }
+        const y = compYear(c);
+        if (years.length && y) s += years.includes(y) ? 0.15 : -0.5;
+        if (s > bestScore) { second = bestScore; bestScore = s; best = c; } else if (s > second) { second = s; }
+      }
+      // Only guess when the best is clearly ahead; otherwise leave it for the brewer to pick.
+      return bestScore >= 0.75 && bestScore - second >= 0.1 ? best.id : null;
+    }
+
+    // ---------------------------------------------------------------- data
+    async function loadData() {
+      const res = await fetch("/api/dashboard", { cache: "no-store" });
+      if (!res.ok) throw new Error(`Couldn't load your entries (${res.status}).`);
+      const data = await res.json();
+      comps = data.competitions.filter((c) => !c.judging_only)
+        .sort((a, b) => String(b.judging_date || b.shipping_deadline).localeCompare(String(a.judging_date || a.shipping_deadline)));
+      compById = new Map(comps.map((c) => [c.id, c]));
+      entries = data.entries.filter((e) => compById.has(e.competition_id));
+    }
+    const sheetFileOf = (e) => { const m = /Score sheet file:\s*(.+?)\s*$/m.exec(e.judge_notes || ""); return m ? m[1] : null; };
+    const attachedNames = (e) => new Set((e.score_sheets || []).map((s) => norm(s.original_filename)));
+    // validate_and_detect_upload's clean name: what the file will be saved as.
+    const savedName = (name) => name.replace(/[\x00-\x1f\x7f"\\/:*?<>|]+/g, "_").replace(/^[ .]+|[ .]+$/g, "") || "scoresheet";
+
+    // ---------------------------------------------------------------- matching
+    function matchAll(fileList) {
+      const byFolder = new Map();
+      rows = [];
+      for (const file of fileList) {
+        const path = file.webkitRelativePath || file.name;
+        if (path.split("/").some((p) => p.endsWith("_files") || p.startsWith("."))) continue;
+        const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+        const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
+        rows.push({ file, path, folder, ext, entryId: null, how: ALLOWED.includes(ext) ? "none" : "type" });
+        if (!byFolder.has(folder)) byFolder.set(folder, []);
+      }
+      folders = [...byFolder.keys()].sort().map((key) => {
+        const compId = guessComp(key);
+        return { key, label: key || "(top folder)", compId, guessed: compId !== null };
+      });
+      rematch();
+    }
+
+    // How well a folder's name fits a competition, for files with the same name in two folders.
+    function folderFit(folder, compId) {
+      const c = compById.get(compId);
+      if (!c || !folder) return 0;
+      const name = folder.split("/").pop().replace(/\d+/g, " ");
+      const years = yearsIn(folder);
+      const y = compYear(c);
+      return similarity(name, c.name.replace(/\d+/g, " ")) + (years.length && y ? (years.includes(y) ? 0.5 : -0.5) : 0);
+    }
+
+    function rematch() {
+      const folderComp = new Map(folders.map((f) => [f.key, f.compId]));
+      for (const r of rows) if (r.how !== "type") { r.entryId = null; r.how = "none"; }
+      const usable = rows.filter((r) => r.how !== "type");
+      const taken = new Set();
+
+      // 1. The file name an entry's notes recorded.
+      const byRecorded = new Map();
+      for (const e of entries) {
+        const f = sheetFileOf(e);
+        if (!f) continue;
+        for (const k of [norm(f), norm(stem(f))]) {
+          if (!byRecorded.has(k)) byRecorded.set(k, []);
+          byRecorded.get(k).push(e);
+        }
+      }
+      // Files with the same name in two folders: each goes to the entry of its folder's competition.
+      const candidates = usable.flatMap((r) => {
+        const es = byRecorded.get(norm(r.file.name)) || byRecorded.get(norm(stem(r.file.name))) || [];
+        return es.map((e) => ({ r, e, fit: folderComp.get(r.folder) === e.competition_id ? 2 : folderFit(r.folder, e.competition_id) }));
+      }).sort((a, b) => b.fit - a.fit);
+      for (const { r, e } of candidates) {
+        if (r.entryId !== null || taken.has(e.id)) continue;
+        r.entryId = e.id; r.how = "name"; taken.add(e.id);
+      }
+
+      // 2. Within a folder's competition: beer name or style, best pairs first.
+      for (const f of folders) {
+        if (!f.compId) continue;
+        const files = usable.filter((r) => r.folder === f.key && r.entryId === null);
+        const es = entries.filter((e) => e.competition_id === f.compId && !taken.has(e.id));
+        const pairs = [];
+        // The file name without the competition's own words and years, e.g. "Helles" from
+        // "Helles 2025 America_s Finest City Homebrew Competition".
+        const compWords = new Set(tokens(compById.get(f.compId).name));
+        for (const r of files) {
+          const cleaned = tokens(stem(r.file.name)).filter((t) => !compWords.has(t) && !/^\d+$/.test(t)).join(" ");
+          for (const e of es) {
+            const style = String(e.bjcp_style).replace(/^\s*[A-Za-z]?\d+[A-Za-z]?\s*-?\s*/, "");
+            const s = Math.max(
+              similarity(e.beer_name, cleaned),
+              similarity(style, cleaned),
+              similarity(cleaned, `${e.beer_name} ${style}`),
+              0.75 * bestWord(cleaned, `${e.beer_name} ${style}`),
+            );
+            pairs.push({ s, r, e });
+          }
+        }
+        pairs.sort((a, b) => b.s - a.s);
+        for (const { s, r, e } of pairs) {
+          if (s < 0.6 || r.entryId !== null || taken.has(e.id)) continue;
+          r.entryId = e.id; r.how = "guess"; taken.add(e.id);
+        }
+        // One file and one entry left over in the same competition: suggest them together.
+        const leftFiles = files.filter((r) => r.entryId === null);
+        const leftEntries = es.filter((e) => !taken.has(e.id));
+        if (leftFiles.length === 1 && leftEntries.length === 1) {
+          leftFiles[0].entryId = leftEntries[0].id; leftFiles[0].how = "guess"; taken.add(leftEntries[0].id);
+        }
+      }
+
+      // Already attached to that entry: skip.
+      const entryById = new Map(entries.map((e) => [e.id, e]));
+      for (const r of usable) {
+        if (r.entryId !== null && attachedNames(entryById.get(r.entryId)).has(norm(savedName(r.file.name)))) r.how = "skip";
+      }
+      render();
+    }
+
+    // ---------------------------------------------------------------- screen
+    function entryOptions(selectedId, compId) {
+      const byComp = new Map();
+      for (const e of entries) {
+        if (!byComp.has(e.competition_id)) byComp.set(e.competition_id, []);
+        byComp.get(e.competition_id).push(e);
+      }
+      const order = [...comps].sort((a, b) => (b.id === compId) - (a.id === compId));
+      let html = `<option value="">— Don't upload —</option>`;
+      for (const c of order) {
+        const es = byComp.get(c.id) || [];
+        if (!es.length) continue;
+        html += `<optgroup label="${esc(compLabel(c))}">` + es.map((e) =>
+          `<option value="${e.id}"${e.id === selectedId ? " selected" : ""}>${esc(e.beer_name)} · ${esc(e.bjcp_style)}${(e.score_sheets || []).length ? " (has a sheet)" : ""}</option>`).join("") + "</optgroup>";
+      }
+      return html;
+    }
+
+    function compOptions(selectedId) {
+      return `<option value="">— Not a competition folder —</option>` + comps.map((c) =>
+        `<option value="${c.id}"${c.id === selectedId ? " selected" : ""}>${esc(compLabel(c))}</option>`).join("");
+    }
+
+    const HOW = {
+      name: ["how-name", "File name from your notes"],
+      guess: ["how-guess", "Guessed from beer/style: check it"],
+      none: ["how-none", "No match: pick one, or leave it"],
+      skip: ["how-skip", "Already attached: skipped"],
+      type: ["how-skip", "Not a PDF/PNG/JPG: skipped"],
+    };
+
+    function render() {
+      $("reviewStep").classList.remove("hidden");
+      $("uploadStep").classList.remove("hidden");
+      const showAll = $("showAll").checked;
+      const count = (h) => rows.filter((r) => r.how === h).length;
+      const ready = rows.filter((r) => r.entryId !== null && r.how !== "skip" && r.how !== "type");
+      $("summary").innerHTML = `
+        <span><strong>${rows.length}</strong> files</span>
+        <span class="how-name"><strong>${count("name")}</strong> matched by file name</span>
+        <span class="how-guess"><strong>${count("guess")}</strong> guessed: check these</span>
+        <span><strong>${count("none")}</strong> not matched</span>
+        <span><strong>${count("skip")}</strong> already attached</span>
+        <span><strong>${count("type")}</strong> not PDF/PNG/JPG</span>`;
+      $("uploadCount").textContent = `${ready.length} file${ready.length === 1 ? "" : "s"} will be uploaded.`;
+      $("btnUpload").disabled = !ready.length;
+
+      $("folders").innerHTML = folders.map((f, fi) => {
+        const list = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.folder === f.key && (showAll || (r.how !== "type" && r.how !== "skip")));
+        if (!list.length) return "";
+        return `
+          <div class="folder">
+            <div class="folder-head">
+              <span class="folder-name">${esc(f.label)}</span>
+              <select class="input" data-folder="${fi}">${compOptions(f.compId)}</select>
+              ${f.compId && f.guessed ? `<span class="muted-small">guessed from the folder name</span>` : ""}
+            </div>
+            <table class="match">
+              <thead><tr><th>File</th><th>Attach to</th><th>Match</th></tr></thead>
+              <tbody>${list.map(({ r, i }) => `
+                <tr>
+                  <td class="file">${esc(r.file.name)}</td>
+                  <td>${r.how === "type" ? "" : `<select class="input" data-row="${i}">${entryOptions(r.entryId, f.compId)}</select>`}</td>
+                  <td class="how ${HOW[r.how][0]}">${HOW[r.how][1]}</td>
+                </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>`;
+      }).join("");
+    }
+
+    $("folders").addEventListener("change", (ev) => {
+      const t = ev.target;
+      if (t.dataset.folder !== undefined) {
+        const f = folders[Number(t.dataset.folder)];
+        f.compId = t.value ? Number(t.value) : null;
+        f.guessed = false;
+        rematch();
+      } else if (t.dataset.row !== undefined) {
+        const r = rows[Number(t.dataset.row)];
+        r.entryId = t.value ? Number(t.value) : null;
+        r.how = r.entryId === null ? "none" : "guess";
+        const e = entries.find((x) => x.id === r.entryId);
+        if (e && attachedNames(e).has(norm(savedName(r.file.name)))) r.how = "skip";
+        render();
+      }
+    });
+    $("showAll").addEventListener("change", render);
+
+    async function pick(input) {
+      if (!input.files.length) return;
+      $("pickStatus").textContent = "Loading your entries…";
+      try {
+        await loadData();
+        matchAll([...input.files]);
+        $("pickStatus").textContent = `${input.files.length} files read.`;
+      } catch (err) {
+        $("pickStatus").textContent = err.message;
+      }
+      $("progress").textContent = "";
+      $("errors").textContent = "";
+    }
+    $("pickFolder").addEventListener("change", (e) => pick(e.target));
+    $("pickFiles").addEventListener("change", (e) => pick(e.target));
+
+    $("btnUpload").addEventListener("click", async () => {
+      const ready = rows.filter((r) => r.entryId !== null && r.how !== "skip" && r.how !== "type");
+      if (!ready.length) return;
+      $("btnUpload").disabled = true;
+      const errors = [];
+      let done = 0;
+      for (const r of ready) {
+        $("progress").textContent = `Uploading ${done + 1} of ${ready.length}: ${r.file.name}`;
+        const form = new FormData();
+        form.append("files", r.file, r.file.name);
+        try {
+          const res = await fetch(`/api/entries/${r.entryId}/score-sheets`, { method: "POST", body: form });
+          if (!res.ok) {
+            let msg = `HTTP ${res.status}`;
+            try { const d = await res.json(); msg = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail); } catch {}
+            errors.push(`${r.path}: ${msg}`);
+          } else {
+            done++;
+          }
+        } catch (err) {
+          errors.push(`${r.path}: ${err.message}`);
+        }
+      }
+      $("progress").textContent = `Uploaded ${done} of ${ready.length}.`;
+      $("errors").textContent = errors.length ? `These didn't upload:\n${errors.join("\n")}` : "";
+      await loadData();
+      rematch();
+    });
+  })();
+  </script>
+</body>
+</html>

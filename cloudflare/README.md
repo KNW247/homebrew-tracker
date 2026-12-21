@@ -87,6 +87,14 @@ npm test             # parity test: Worker vs Python app (needs pip install -r r
    including a database column that's missing a migration. The GitHub Action
    `.github/workflows/cloudflare.yml` runs the same check on every push and pull request.
 
+## Tools only on the Cloudflare version
+
+- **/tools/score-sheets**: attach a whole folder of score sheets at once. Each subfolder is
+  matched to a competition (by its name or initials, or picked by hand), then each file to an
+  entry: first by the file name recorded in the entry's notes ("Score sheet file: …"), then
+  by beer and style. Every match is shown for checking before anything uploads, and sheets
+  already attached are skipped. It uses the same upload as the + Sheet button.
+
 ## Roadmap (beyond the four stages)
 
 - **Share button:** a button in the app that copies the link to Nic's project

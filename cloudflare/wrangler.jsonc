@@ -22,7 +22,7 @@
   // The user guide and the app version are read from the Python app's own files at build
   // time, so they never need copying when they change upstream.
   "rules": [
-    { "type": "Text", "globs": ["**/*.md", "**/__init__.py"], "fallthrough": true }
+    { "type": "Text", "globs": ["**/*.md", "**/__init__.py", "src/tools/*.html"], "fallthrough": true }
   ],
 
   "vars": {

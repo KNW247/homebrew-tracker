@@ -16,6 +16,7 @@ import { handleWrite, writePathMatches } from "./writes.js";
 import { exportCsv, exportJson } from "./exports.js";
 import { deleteScoreSheet, getScoreSheet, uploadScoreSheets } from "./sheets.js";
 import { HttpError } from "./writes.js";
+import scoreSheetsTool from "./tools/score-sheets.html";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -110,6 +111,10 @@ async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (path.startsWith("/api/")) return handleApi(request, env, path);
+  // Cloudflare-only tools (not in the Python app): bulk score sheet upload.
+  if (path === "/tools/score-sheets") {
+    return new Response(scoreSheetsTool, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  }
   if (path === "/guide") {
     return new Response(renderGuide(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
