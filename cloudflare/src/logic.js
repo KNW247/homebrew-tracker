@@ -116,13 +116,26 @@ export function beerArchiveState(beer, beerEntries, plan) {
   return { archived: false, archive_reason: "" };
 }
 
+// judging_days() in app/logic.py: the brewer's judging days as day numbers, sorted, no repeats.
+export function judgingDays(comp) {
+  const days = String(comp.my_judging_dates || "")
+    .split(",")
+    .map((t) => parseIsoDate(t.trim()))
+    .filter((d) => d !== null);
+  return [...new Set(days)].sort((a, b) => a - b);
+}
+
 export function competitionArchiveState(comp, entries, today) {
   const mode = comp.archive_mode || "auto";
   if (mode === "archived") return { archived: true, archive_reason: "manual" };
   if (mode === "active" || comp.status !== "Judged") return { archived: false, archive_reason: "" };
-  const judgedOn = parseIsoDate(comp.judging_date) ?? parseIsoDate(comp.shipping_deadline);
+  let judgedOn = parseIsoDate(comp.judging_date) ?? parseIsoDate(comp.shipping_deadline);
+  const myDays = judgingDays(comp);
+  if (comp.judging_only && myDays.length) judgedOn = myDays[myDays.length - 1];
   const days = judgedOn !== null ? dayNumber(today) - judgedOn : 0;
-  const scored = entries.length > 0 && entries.every((e) => (e.score !== null && e.score !== undefined) || hasPlacing(e));
+  let scored = entries.length > 0 && entries.every((e) => (e.score !== null && e.score !== undefined) || hasPlacing(e));
+  // A competition only judged has no results to wait for.
+  if (comp.judging_only && !entries.length) scored = true;
   if (scored && days >= COMPETITION_ARCHIVE_DAYS) return { archived: true, archive_reason: "results" };
   return { archived: false, archive_reason: "" };
 }
@@ -152,9 +165,19 @@ export function computeCompetitionFields(compIn, entries, today) {
   if (comp.entered !== null && comp.entered !== undefined) {
     comp = { ...comp, entered: Boolean(comp.entered), paid: Boolean(comp.paid) };
   }
+  const judgingOnly = Boolean(comp.judging_only);
+  const myDays = judgingDays(comp);
+  if (comp.judging !== null && comp.judging !== undefined) {
+    comp = { ...comp, judging: Boolean(comp.judging) || judgingOnly, judging_only: judgingOnly };
+  }
+  const nextDay = myDays.find((d) => d >= t) ?? null;
 
   let status;
-  if (manual === "judged" || allJudged) status = "Judged";
+  if (judgingOnly) {
+    // Nothing to package or ship: upcoming until the last judging day has passed.
+    const lastDay = myDays.length ? myDays[myDays.length - 1] : judging ?? shipping;
+    status = manual === "judged" || t > lastDay ? "Judged" : "Upcoming";
+  } else if (manual === "judged" || allJudged) status = "Judged";
   else if (manual === "shipped" || allShippedOrJudged) status = judging !== null && t > judging ? "Judged" : "Shipped";
   else if (t > shipping) status = "Overdue";
   else if (t >= targetShip) status = "Pack & Ship";
@@ -164,6 +187,7 @@ export function computeCompetitionFields(compIn, entries, today) {
   const scores = entries.filter((e) => e.score !== null && e.score !== undefined).map((e) => Number(e.score));
   const awards = entries.filter((e) => hasPlacing(e));
   const needsFollowup =
+    !judgingOnly &&
     status === "Overdue" &&
     ((judging !== null && t > judging) || (judging === null && daysRemaining < -FOLLOWUP_DAYS_WITHOUT_JUDGING_DATE));
   const fee = comp.entry_fee;
@@ -186,11 +210,17 @@ export function computeCompetitionFields(compIn, entries, today) {
     needs_followup: needsFollowup,
     fees_total: fee !== null && fee !== undefined ? pyRound(Number(fee) * entries.length, 2) : null,
     bottles_total: perEntry !== null && perEntry !== undefined ? Math.trunc(Number(perEntry)) * entries.length : null,
+    my_judging_days: myDays.map(isoFromDay),
+    next_judging_day: nextDay !== null ? isoFromDay(nextDay) : null,
+    days_to_next_judging: nextDay !== null ? nextDay - t : null,
   };
 }
 
-export function computeSummary(competitions, entries) {
+export function computeSummary(allCompetitions, entries) {
   const compStatusCounts = Object.fromEntries(COMPETITION_BADGES.map((b) => [b, 0]));
+  // Competitions only judged aren't entered, so they stay out of the competition counts.
+  const judgingUpcoming = allCompetitions.filter((c) => c.next_judging_day).length;
+  const competitions = allCompetitions.filter((c) => !c.judging_only);
   for (const comp of competitions) {
     if (comp.status in compStatusCounts) compStatusCounts[comp.status] += 1;
   }
@@ -219,6 +249,7 @@ export function computeSummary(competitions, entries) {
     total_medals: entries.filter((e) => isMedal(e)).length,
     award_counts: awardCounts,
     score_sheet_count: scoreSheetCount,
+    judging_upcoming: judgingUpcoming,
   };
 }
 

@@ -129,6 +129,16 @@ def wrangler(*args: str, persist: Path) -> str:
 
 # ---------------------------------------------------------------- data sets
 
+def judging_cols(rnd: random.Random, ship: str) -> str:
+    """judging, judging_only, my_judging_dates for a random competition."""
+    kind = rnd.choice(["none", "none", "none", "judging", "only", "only"])
+    if kind == "none":
+        return "0, 0, ''"
+    y, m, d = map(int, ship.split("-"))
+    days = sorted({f"{y}-{m:02d}-{min(28, d + k):02d}" for k in rnd.sample(range(0, 10), rnd.randint(0, 3))})
+    return f"1, {1 if kind == 'only' else 0}, '{','.join(days)}'"
+
+
 def random_sql(seed: int = 7, comps: int = 40, beers: int = 35) -> str:
     rnd = random.Random(seed)
     q = lambda v: "NULL" if v is None else (str(v) if isinstance(v, (int, float)) else
@@ -148,13 +158,15 @@ def random_sql(seed: int = 7, comps: int = 40, beers: int = 35) -> str:
         sql.append(
             "INSERT INTO competitions (id, name, organizer, location, website_url, shipping_deadline, "
             "judging_date, prep_lead_days, ship_lead_days, delivery_method, manual_status, notes, "
-            "created_at, updated_at, entered, paid, entry_fee, bottles_per_entry, shipping_cost, archive_mode) "
+            "created_at, updated_at, entered, paid, entry_fee, bottles_per_entry, shipping_cost, archive_mode, "
+            "judging, judging_only, my_judging_dates) "
             f"VALUES ({i}, {q(f'Comp {rnd.randint(1, 30)}')}, 'Org', 'Town', '', {q(ship)}, {q(judging)}, "
             f"{rnd.choice([0, 14, 28, 45])}, {rnd.choice([0, 3, 5, 10])}, {q(rnd.choice(['mail', 'dropoff']))}, "
             f"{q(rnd.choice(['auto', 'auto', 'auto', 'shipped', 'judged']))}, '', '2026-01-0{rnd.randint(1, 9)}T00:00:00+00:00', "
             f"'2026-01-01T00:00:00+00:00', {rnd.randint(0, 1)}, {rnd.randint(0, 1)}, "
             f"{q(rnd.choice([None, 10, 12.5, 15, 0.125, 7.335]))}, {q(rnd.choice([None, 0, 1, 2, 3]))}, "
-            f"{q(rnd.choice([None, 0, 22.5, 18.375]))}, {q(rnd.choice(['auto', 'auto', 'auto', 'archived', 'active']))});")
+            f"{q(rnd.choice([None, 0, 22.5, 18.375]))}, {q(rnd.choice(['auto', 'auto', 'auto', 'archived', 'active']))}, "
+            f"{judging_cols(rnd, ship)});")
     for i in range(1, beers + 1):
         sql.append(
             "INSERT INTO beers (id, name, bjcp_style, batch_notes, status, created_at, updated_at, "
@@ -250,6 +262,22 @@ def write_steps(has_data: bool):
         ("POST", "/api/competitions", {**comp, "name": "Second", "shipping_deadline": "2026-01-10",
                                        "judging_date": None, "delivery_method": None}, "comp2"),
         ("PUT", lambda i: f"/api/competitions/{i['comp']}", {**comp, "name": "Parity Cup Edited", "entry_fee": 0}),
+        # Judging
+        ("POST", "/api/competitions", {"name": "Judge Only", "judging_only": True,
+                                       "my_judging_dates": ["2027-04-11", " 2027-04-10", "2027-04-10"]}, "jcomp"),
+        ("POST", "/api/competitions", {"name": "Judge Only", "judging_only": "true", "judging_date": "2026-11-01"}),
+        ("POST", "/api/competitions", {"name": "Judge Only", "judging_only": True, "my_judging_dates": "2026-12-01, 2026-12-21"}),
+        ("POST", "/api/competitions", {"name": "No day", "judging_only": True}),
+        ("POST", "/api/competitions", {"name": "Bad day", "judging_only": True, "my_judging_dates": ["2027-02-30"]}),
+        ("POST", "/api/competitions", {"name": "Number day", "judging_only": True, "my_judging_dates": [20270101]}),
+        ("POST", "/api/competitions", {"name": "Too many", "judging_only": True, "my_judging_dates": ["2027-01-01"] * 11}),
+        ("POST", "/api/competitions", {**comp, "name": "Enter and judge", "judging": 1, "my_judging_dates": "2027-03-20"}),
+        ("POST", "/api/competitions", {**comp, "name": "Days dropped", "judging": False, "my_judging_dates": "2027-03-20"}),
+        ("POST", "/api/competitions", {"name": "No deadline", "judging": True}),
+        ("PUT", lambda i: f"/api/competitions/{i['jcomp']}", {"name": "Judge Only Edited", "judging_only": False,
+                                                               "judging": True, "shipping_deadline": "2027-04-01",
+                                                               "my_judging_dates": ["2027-04-10"]}),
+        ("PUT", lambda i: f"/api/competitions/{i['jcomp']}/archive", {"mode": "auto"}),
         ("PUT", "/api/competitions/999999", comp),
         ("PATCH", lambda i: f"/api/competitions/{i['comp']}/flags", {"paid": True}),
         ("PATCH", lambda i: f"/api/competitions/{i['comp']}/flags", {}),

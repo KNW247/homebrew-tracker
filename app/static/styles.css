@@ -1060,6 +1060,7 @@ body {
 .cal-ship { background: var(--warn-soft); color: var(--warn); }
 .cal-deadline { background: var(--danger-soft); color: var(--danger); }
 .cal-judging { background: var(--purple-soft); color: var(--purple); }
+.cal-myjudging { background: var(--accent-soft); color: var(--accent); }
 .cal-empty {
   margin: 12px 0 0;
   text-align: center;
@@ -1468,3 +1469,30 @@ tr.is-archived td:last-child { opacity: 1; }
 .tally-sub-row td { color: var(--text-muted); font-size: 0.92em; }
 .tally-sub { padding-left: 18px; display: inline-block; }
 .tally-sub::before { content: "↳ "; opacity: 0.6; }
+
+/* Judging: days the brewer judges, and competitions only judged */
+.judging-days-inputs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.judging-day-input { display: inline-flex; align-items: center; gap: 4px; }
+.judging-day-input .input { width: auto; }
+.comp-form-judging-only .enter-only { display: none; }
+.badge-judging { background: var(--info-soft); color: var(--info); }
+.judging-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 18px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+.judging-bar strong {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.judging-day { display: inline-flex; align-items: center; gap: 6px; }
+.cal-link { font-size: 0.78rem; white-space: nowrap; color: var(--accent); text-decoration: none; }
+.cal-link:hover { text-decoration: underline; }
+#btnAddJudgingDay { align-self: flex-start; width: auto; }

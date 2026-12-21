@@ -27,6 +27,12 @@ If you decide not to enter a competition, delete it. There is no "skipped" statu
 
 Each competition card has **+ Add Beers** and **Edit**. Everything else is under **More ▾**: Mark Shipped, Mark Judged, Auto Status, the printable lists, Remove All Beers and Delete Competition.
 
+### Judging
+
+- **I'm judging this comp**: tick it when you sign up to judge, then add **My Judging Days** (one box per day; **+ Add another day** for more). The first day starts as the competition's judging date.
+- **Judging only (not entering beers)**: for a competition you judge but don't enter. The shipping fields are hidden, no ship date is needed, and it stays out of your competition counts, beer pickers and Results.
+- The card shows your judging days, each with a **+ Google Calendar** link that opens Google Calendar with the day filled in: press Save to add it. Judging days also appear on the **Calendar** tab as **I'm judging**.
+
 ## 3. Add your beers
 
 Click **+ Beer**, or **+ Add Beers** on a competition card.
@@ -127,7 +133,7 @@ The **Results** tab shows:
 
 ## 8. Calendar
 
-The **Calendar** tab shows every date by month, including brew-by dates. Click an event to open its competition or beer.
+The **Calendar** tab shows every date by month, including brew-by dates and the days you're judging. Click an event to open its competition or beer.
 
 To see the dates in your own calendar app, open **Export / Backup** and copy the **Calendar Feed** link. Add it as a subscribed calendar (in Google Calendar: Other calendars, From URL). Your calendar app must be able to reach the tracker's address. Events update as you change the tracker. Shipped and judged competitions keep only their judging date.
 

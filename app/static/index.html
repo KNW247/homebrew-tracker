@@ -139,6 +139,15 @@
           <p id="compImportStatus" class="import-status" aria-live="polite"></p>
         </div>
         <div class="form-grid">
+          <div class="field span-2 check-row judging-row">
+            <label class="check-inline"><input id="compJudgingOnly" type="checkbox" /> <span>Judging only (not entering beers)</span></label>
+            <label class="check-inline"><input id="compJudging" type="checkbox" /> <span>I'm judging this comp</span></label>
+          </div>
+          <div id="compJudgingDaysField" class="field span-2 hidden">
+            <span>My Judging Days</span>
+            <div id="compJudgingDays" class="judging-days-inputs"></div>
+            <button id="btnAddJudgingDay" class="btn btn-ghost btn-sm" type="button">+ Add another day</button>
+          </div>
           <label class="field span-2">
             <span>Competition Name *</span>
             <input id="compName" class="input" type="text" required maxlength="200" placeholder="e.g. Cascadia Brewers Cup" />
@@ -155,7 +164,7 @@
             <span>Website URL</span>
             <input id="compWebsite" class="input" type="url" maxlength="500" placeholder="https://..." />
           </label>
-          <label class="field">
+          <label class="field enter-only">
             <span>Shipping / Drop-off Deadline *</span>
             <input id="compShipDeadline" class="input" type="date" required />
           </label>
@@ -163,16 +172,16 @@
             <span>Judging Date</span>
             <input id="compJudgingDate" class="input" type="date" />
           </label>
-          <label class="field">
+          <label class="field enter-only">
             <span>Package/Bottle Lead Time (days before shipping)</span>
             <input id="compPrepDays" class="input" type="number" min="0" max="365" value="28" required />
           </label>
-          <label class="field">
+          <label class="field enter-only">
             <span>Pack &amp; Ship Lead Time (days before shipping)</span>
             <input id="compShipDays" class="input" type="number" min="0" max="365" value="5" required />
           </label>
-          <div id="compSchedulePreview" class="schedule-preview span-2"></div>
-          <label class="field">
+          <div id="compSchedulePreview" class="schedule-preview span-2 enter-only"></div>
+          <label class="field enter-only">
             <span>Entry Submission Method</span>
             <select id="compDeliveryMethod" class="input">
               <option value="mail">Mail / Ship</option>
@@ -187,19 +196,19 @@
               <option value="judged">Marked Judged</option>
             </select>
           </label>
-          <div class="field span-2 check-row">
+          <div class="field span-2 check-row enter-only">
             <label class="check-inline"><input id="compEntered" type="checkbox" /> <span>Entered (registered online)</span></label>
             <label class="check-inline"><input id="compPaid" type="checkbox" /> <span>Paid</span></label>
           </div>
-          <label class="field">
+          <label class="field enter-only">
             <span>Entry Fee (per entry)</span>
             <input id="compEntryFee" class="input" type="number" min="0" max="10000" step="0.01" placeholder="e.g. 12" />
           </label>
-          <label class="field">
+          <label class="field enter-only">
             <span>Bottles Required (per entry)</span>
             <input id="compBottles" class="input" type="number" min="0" max="50" step="1" placeholder="e.g. 2" />
           </label>
-          <label class="field">
+          <label class="field enter-only">
             <span>Shipping Cost (whole shipment)</span>
             <input id="compShippingCost" class="input" type="number" min="0" max="100000" step="0.01" placeholder="e.g. 35" />
           </label>

@@ -23,7 +23,8 @@ export const CompetitionPayload = {
   organizer: text(200),
   location: text(200),
   website_url: text(500),
-  shipping_deadline: { type: "str", required: true, after: (v) => strictDate(v.trim()) },
+  // Required unless judging_only: then it defaults to the first judging day (see competitionChecks).
+  shipping_deadline: { type: "str", default: "", after: (v) => (v.trim() ? strictDate(v.trim()) : "") },
   judging_date: {
     type: "str",
     default: "",
@@ -47,7 +48,36 @@ export const CompetitionPayload = {
   entry_fee: { type: "float", nullable: true, default: null, min: 0, max: 10000, before: blankToNone },
   bottles_per_entry: { type: "int", nullable: true, default: null, min: 0, max: 50, before: blankToNone },
   shipping_cost: { type: "float", nullable: true, default: null, min: 0, max: 100000, before: blankToNone },
+  judging: { type: "bool", default: false },
+  judging_only: { type: "bool", default: false },
+  my_judging_dates: {
+    type: "list",
+    default: () => [],
+    maxLen: 10,
+    items: { type: "str" },
+    before: (v) => {
+      if (v === null || v === undefined) return [];
+      if (typeof v === "string") return v.split(",").map((p) => p.trim()).filter(Boolean);
+      return v;
+    },
+    after: (v) => [...new Set(v.filter((t) => t.trim()).map((t) => strictDate(t.trim())))].sort(),
+  },
 };
+
+// The model check on CompetitionPayload in app/main.py (_deadline_or_judging).
+export function competitionChecks(data) {
+  if (data.judging_only) {
+    data.judging = true;
+    if (!data.shipping_deadline) {
+      const first = data.my_judging_dates.length ? data.my_judging_dates[0] : data.judging_date;
+      if (!first) reject("Add a judging day for a competition you're only judging");
+      data.shipping_deadline = first;
+    }
+  } else if (!data.shipping_deadline) {
+    reject("Shipping / drop-off deadline is required");
+  }
+  if (!data.judging) data.my_judging_dates = [];
+}
 
 export const CompetitionFlagsPayload = {
   entered: { type: "bool", nullable: true, default: null },

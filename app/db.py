@@ -117,6 +117,11 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("beers", "archive_mode", "TEXT NOT NULL DEFAULT 'auto'"),
     ("entries", "category_place", "TEXT NOT NULL DEFAULT 'None'"),
     ("entries", "bos_place", "TEXT NOT NULL DEFAULT 'None'"),
+    # Judging: the brewer judges at this competition (judging), maybe without entering
+    # it (judging_only), on these days (comma-separated YYYY-MM-DD).
+    ("competitions", "judging", "INTEGER NOT NULL DEFAULT 0"),
+    ("competitions", "judging_only", "INTEGER NOT NULL DEFAULT 0"),
+    ("competitions", "my_judging_dates", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # Category place and Best of Show place each take one of these.
@@ -399,8 +404,9 @@ def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
             name, organizer, location, website_url,
             shipping_deadline, judging_date, prep_lead_days, ship_lead_days,
             delivery_method, manual_status, notes, entered, paid, entry_fee,
-            bottles_per_entry, shipping_cost, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            bottles_per_entry, shipping_cost, judging, judging_only, my_judging_dates,
+            created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data["name"],
@@ -415,6 +421,7 @@ def insert_competition(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
             data["manual_status"],
             data["notes"],
             *_comp_extra_values(data),
+            *_comp_judging_values(data),
             now,
             now,
         ),
@@ -432,6 +439,17 @@ def _comp_extra_values(data: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
+def _comp_judging_values(data: dict[str, Any]) -> tuple[Any, ...]:
+    days = data.get("my_judging_dates") or []
+    if isinstance(days, str):
+        days = [d for d in days.split(",") if d]
+    return (
+        1 if data.get("judging") or data.get("judging_only") else 0,
+        1 if data.get("judging_only") else 0,
+        ",".join(sorted(set(days))),
+    )
+
+
 def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, Any]) -> bool:
     now = utc_now_iso()
     cur = conn.execute(
@@ -440,7 +458,8 @@ def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, A
         SET name = ?, organizer = ?, location = ?, website_url = ?,
             shipping_deadline = ?, judging_date = ?, prep_lead_days = ?, ship_lead_days = ?,
             delivery_method = ?, manual_status = ?, notes = ?, entered = ?, paid = ?,
-            entry_fee = ?, bottles_per_entry = ?, shipping_cost = ?, updated_at = ?
+            entry_fee = ?, bottles_per_entry = ?, shipping_cost = ?,
+            judging = ?, judging_only = ?, my_judging_dates = ?, updated_at = ?
         WHERE id = ?
         """,
         (
@@ -456,6 +475,7 @@ def update_competition(conn: sqlite3.Connection, comp_id: int, data: dict[str, A
             data["manual_status"],
             data["notes"],
             *_comp_extra_values(data),
+            *_comp_judging_values(data),
             now,
             comp_id,
         ),

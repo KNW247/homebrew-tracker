@@ -17,6 +17,7 @@ import {
   EntryPayload,
   PLACES,
   ProfilePayload,
+  competitionChecks,
   entryNeedsABeer,
 } from "./models.js";
 import { ValidationError, parseModel } from "./validate.js";
@@ -233,6 +234,7 @@ const compValues = (d) => [
   d.name, d.organizer, d.location, d.website_url, d.shipping_deadline, d.judging_date,
   d.prep_lead_days, d.ship_lead_days, d.delivery_method || "mail", d.manual_status, d.notes,
   d.entered ? 1 : 0, d.paid ? 1 : 0, d.entry_fee ?? null, d.bottles_per_entry ?? null, d.shipping_cost ?? null,
+  d.judging || d.judging_only ? 1 : 0, d.judging_only ? 1 : 0, [...new Set(d.my_judging_dates || [])].sort().join(","),
 ];
 
 async function findIn(env, listName, id, what) {
@@ -275,13 +277,14 @@ const on = (method, pattern, handler, status = 200) => ROUTES.push({ method, re:
 const ID = "(\\d+)";
 
 on("POST", "/api/competitions", async ({ db, env, body }) => {
-  const { data } = parseModel(body, CompetitionPayload);
+  const { data } = parseModel(body, CompetitionPayload, ["body"], competitionChecks);
   const now = utcNowIso();
   const res = await db
     .prepare(
       `INSERT INTO competitions (name, organizer, location, website_url, shipping_deadline, judging_date, prep_lead_days,
          ship_lead_days, delivery_method, manual_status, notes, entered, paid, entry_fee, bottles_per_entry, shipping_cost,
-         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         judging, judging_only, my_judging_dates, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(...compValues(data), now, now)
     .run();
@@ -301,12 +304,13 @@ on("POST", "/api/competitions/import", async ({ env, body }) => {
 });
 
 on("PUT", `/api/competitions/${ID}`, async ({ db, env, body, id }) => {
-  const { data } = parseModel(body, CompetitionPayload);
+  const { data } = parseModel(body, CompetitionPayload, ["body"], competitionChecks);
   const res = await db
     .prepare(
       `UPDATE competitions SET name = ?, organizer = ?, location = ?, website_url = ?, shipping_deadline = ?, judging_date = ?,
          prep_lead_days = ?, ship_lead_days = ?, delivery_method = ?, manual_status = ?, notes = ?, entered = ?, paid = ?,
-         entry_fee = ?, bottles_per_entry = ?, shipping_cost = ?, updated_at = ? WHERE id = ?`,
+         entry_fee = ?, bottles_per_entry = ?, shipping_cost = ?, judging = ?, judging_only = ?, my_judging_dates = ?,
+         updated_at = ? WHERE id = ?`,
     )
     .bind(...compValues(data), utcNowIso(), id)
     .run();

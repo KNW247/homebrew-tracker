@@ -76,7 +76,8 @@ class CompetitionPayload(BaseModel):
     organizer: str = Field(default="", max_length=200)
     location: str = Field(default="", max_length=200)
     website_url: str = Field(default="", max_length=500)
-    shipping_deadline: str
+    # Required unless judging_only: then it defaults to the first judging day.
+    shipping_deadline: str = ""
     judging_date: str = ""
     prep_lead_days: int = Field(default=28, ge=0, le=365)
     ship_lead_days: int = Field(default=5, ge=0, le=365)
@@ -88,6 +89,10 @@ class CompetitionPayload(BaseModel):
     entry_fee: float | None = Field(default=None, ge=0, le=10000)
     bottles_per_entry: int | None = Field(default=None, ge=0, le=50)
     shipping_cost: float | None = Field(default=None, ge=0, le=100000)
+    # The brewer judges here, on these days; judging_only: judging without entering.
+    judging: bool = False
+    judging_only: bool = False
+    my_judging_dates: list[str] = Field(default_factory=list, max_length=10)
 
     @field_validator("entry_fee", "bottles_per_entry", "shipping_cost", mode="before")
     @classmethod
@@ -102,7 +107,38 @@ class CompetitionPayload(BaseModel):
     @field_validator("shipping_deadline")
     @classmethod
     def _validate_shipping_date(cls, value: str) -> str:
-        return _parse_strict_date(value.strip())
+        text = value.strip()
+        return _parse_strict_date(text) if text else ""
+
+    @field_validator("my_judging_dates", mode="before")
+    @classmethod
+    def _split_judging_dates(cls, value: Any) -> Any:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [part for part in (p.strip() for p in value.split(",")) if part]
+        return value
+
+    @field_validator("my_judging_dates")
+    @classmethod
+    def _validate_judging_dates(cls, value: list[str]) -> list[str]:
+        days = {_parse_strict_date(text.strip()) for text in value if text.strip()}
+        return sorted(days)
+
+    @model_validator(mode="after")
+    def _deadline_or_judging(self) -> "CompetitionPayload":
+        if self.judging_only:
+            self.judging = True
+            if not self.shipping_deadline:
+                first = self.my_judging_dates[0] if self.my_judging_dates else self.judging_date
+                if not first:
+                    raise ValueError("Add a judging day for a competition you're only judging")
+                self.shipping_deadline = first
+        elif not self.shipping_deadline:
+            raise ValueError("Shipping / drop-off deadline is required")
+        if not self.judging:
+            self.my_judging_dates = []
+        return self
 
     @field_validator("judging_date", mode="before")
     @classmethod

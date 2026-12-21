@@ -206,6 +206,16 @@ def beer_archive_state(beer: dict[str, Any], beer_entries: list[dict[str, Any]],
     return {"archived": False, "archive_reason": ""}
 
 
+def judging_days(comp: dict[str, Any]) -> list[date]:
+    """The days the brewer judges at a competition, from my_judging_dates (YYYY-MM-DD, comma-separated)."""
+    days = []
+    for text in str(comp.get("my_judging_dates") or "").split(","):
+        day = parse_iso_date(text.strip())
+        if day is not None:
+            days.append(day)
+    return sorted(set(days))
+
+
 def competition_archive_state(comp: dict[str, Any], entries: list[dict[str, Any]],
                               today: date) -> dict[str, Any]:
     """Whether a competition is archived, and why. ``comp`` has its computed status.
@@ -221,8 +231,14 @@ def competition_archive_state(comp: dict[str, Any], entries: list[dict[str, Any]
     if mode == "active" or comp.get("status") != "Judged":
         return {"archived": False, "archive_reason": ""}
     judged_on = parse_iso_date(comp.get("judging_date")) or parse_iso_date(comp.get("shipping_deadline"))
+    my_days = judging_days(comp)
+    if comp.get("judging_only") and my_days:
+        judged_on = my_days[-1]
     days = (today - judged_on).days if judged_on is not None else 0
     scored = bool(entries) and all(e.get("score") is not None or has_placing(e) for e in entries)
+    # A competition only judged has no results to wait for.
+    if comp.get("judging_only") and not entries:
+        scored = True
     if scored and days >= COMPETITION_ARCHIVE_DAYS:
         return {"archived": True, "archive_reason": "results"}
     return {"archived": False, "archive_reason": ""}
@@ -262,8 +278,17 @@ def compute_competition_fields(
 
     if comp.get("entered") is not None:
         comp = {**comp, "entered": bool(comp.get("entered")), "paid": bool(comp.get("paid"))}
+    judging_only = bool(comp.get("judging_only"))
+    my_days = judging_days(comp)
+    if comp.get("judging") is not None:
+        comp = {**comp, "judging": bool(comp.get("judging")) or judging_only, "judging_only": judging_only}
+    next_day = next((d for d in my_days if d >= today), None)
 
-    if manual_status == "judged" or all_judged:
+    if judging_only:
+        # Nothing to package or ship: upcoming until the last judging day has passed.
+        last_day = my_days[-1] if my_days else (judging_date or shipping_date)
+        status = "Judged" if manual_status == "judged" or today > last_day else "Upcoming"
+    elif manual_status == "judged" or all_judged:
         status = "Judged"
     elif manual_status == "shipped" or all_shipped_or_judged:
         if judging_date and today > judging_date:
@@ -283,7 +308,7 @@ def compute_competition_fields(
     awards = [e for e in entries if has_placing(e)]
     # Past judging and never marked Shipped: ask whether it was entered at all, and stop
     # nagging about it as overdue.
-    needs_followup = status == "Overdue" and (
+    needs_followup = not judging_only and status == "Overdue" and (
         (judging_date is not None and today > judging_date)
         or (judging_date is None and days_remaining < -FOLLOWUP_DAYS_WITHOUT_JUDGING_DATE)
     )
@@ -308,6 +333,9 @@ def compute_competition_fields(
             "needs_followup": needs_followup,
             "fees_total": round(float(fee) * len(entries), 2) if fee is not None else None,
             "bottles_total": int(per_entry) * len(entries) if per_entry is not None else None,
+            "my_judging_days": [d.isoformat() for d in my_days],
+            "next_judging_day": next_day.isoformat() if next_day else None,
+            "days_to_next_judging": (next_day - today).days if next_day else None,
         }
     )
     return enriched
@@ -319,6 +347,9 @@ def compute_summary(
 ) -> dict[str, Any]:
     """Compute overall dashboard statistics across competitions and entries."""
     comp_status_counts = {badge: 0 for badge in COMPETITION_BADGES}
+    # Competitions only judged aren't entered, so they stay out of the competition counts.
+    judging_upcoming = sum(1 for c in competitions if c.get("next_judging_day"))
+    competitions = [c for c in competitions if not c.get("judging_only")]
     for comp in competitions:
         badge = comp.get("status")
         if badge in comp_status_counts:
@@ -356,6 +387,7 @@ def compute_summary(
         "total_medals": sum(1 for e in entries if is_medal(e)),
         "award_counts": award_counts,
         "score_sheet_count": score_sheet_count,
+        "judging_upcoming": judging_upcoming,
     }
 
 
