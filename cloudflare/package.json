@@ -1,0 +1,17 @@
+{
+  "name": "homebrew-tracker-cloudflare",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Cloudflare Workers + D1 version of the Homebrew Competition Tracker",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "seed:local": "wrangler d1 execute DB --local --file seed/sample.sql",
+    "deploy": "node scripts/deploy.mjs",
+    "test": "cd .. && python cloudflare/tests/parity.py"
+  },
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "wrangler": "^4.176.2"
+  }
+}

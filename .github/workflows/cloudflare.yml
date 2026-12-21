@@ -1,0 +1,31 @@
+# Checks the Cloudflare version (cloudflare/) gives the same answers as the Python app.
+# Kept in its own file so it never touches the Docker workflow.
+name: Cloudflare parity
+
+on:
+  pull_request:
+  push:
+    branches: [main, cloudflare]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt httpx
+      - run: python -m unittest discover -s tests
+      - run: npm ci
+        working-directory: cloudflare
+      - run: python cloudflare/tests/parity.py
+        env:
+          WRANGLER_SEND_METRICS: "false"

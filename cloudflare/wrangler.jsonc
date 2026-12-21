@@ -1,0 +1,40 @@
+// Cloudflare settings for the Homebrew Tracker Worker. See README.md for setup.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "homebrew-tracker",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // The screens are Nic's app/static files, served as they are. The Worker runs first for
+  // every request so /static/... and / map onto them the same way the Python app does.
+  "assets": {
+    "directory": "../app/static",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+
+  // The user guide and the app version are read from the Python app's own files at build
+  // time, so they never need copying when they change upstream.
+  "rules": [
+    { "type": "Text", "globs": ["**/*.md", "**/__init__.py"], "fallthrough": true }
+  ],
+
+  "vars": {
+    // Your time zone, used for package/ship reminder dates (same as TZ in .env).
+    "TZ": "America/Los_Angeles",
+    "MAX_UPLOAD_MB": "15"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "homebrew-tracker",
+      // Paste the Database ID from the Cloudflare dashboard here (README.md, step 2).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
