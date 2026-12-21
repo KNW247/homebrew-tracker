@@ -20,7 +20,8 @@ It adds to Nic's app without changing it:
 | --- | --- | --- |
 | 1 | Every tab, Help, Results | Done |
 | 2 | Adding, editing and deleting competitions, beers, entries, judge scores, profile | Done |
-| 3 | Score sheet uploads (R2), exports, ZIP backup, calendar feed, comp import (restore stays off) | Next |
+| 3 | Comp import (BCOE&M pages, Beer Awards Platform, other sites) | Done |
+| 3 | Score sheet uploads (R2), exports, ZIP backup, calendar feed (restore stays off) | Next |
 | 4 | Cloudflare Access login, your own address, your history loaded from Google Sheets | |
 
 ## One-time setup (Cloudflare dashboard, about 10 minutes)
@@ -74,6 +75,7 @@ npm test             # parity test: Worker vs Python app (needs pip install -r r
    | `app/main.py` write routes, `app/db.py` write functions | `src/writes.js` |
    | `app/db.py` new column or table | a new file in `migrations/` (`0002_...sql`) |
    | `app/guide.py` | `src/guide.js` |
+   | `app/importer.py` | `src/importer.js` (checked by `tests/importer_parity.py`) |
 
 4. Run `npm test`. It loads the same data into both versions, sends both the same set of
    saves (good and bad ones), and fails on any difference in answers or stored rows,

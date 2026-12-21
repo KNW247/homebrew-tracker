@@ -4,9 +4,9 @@
 // same /api requests with the same JSON, so one front end runs on both. The Python app in
 // app/ is the reference: when it changes upstream, port the change here (see README.md).
 //
-// Stage 2: reads and saves (src/writes.js). Score sheets, exports, backups, the calendar
-// feed and importing a competition from its web page still get a clear "not available
-// yet" message.
+// Stage 2: reads and saves (src/writes.js). Stage 3, in progress: competition import
+// (src/importer.js). Score sheets, exports, backups and the calendar feed still get a
+// clear "not available yet" message.
 
 import { APP_VERSION, PLATFORM } from "./version.js";
 import { loadFullState, settingsFrom } from "./state.js";
@@ -30,7 +30,6 @@ const LATER_GETS = [/^\/api\/score-sheets\/\d+$/, /^\/api\/export\/(json|csv)$/,
 const LATER_WRITES = [
   ["POST", /^\/api\/entries\/\d+\/score-sheets$/],
   ["DELETE", /^\/api\/score-sheets\/\d+$/],
-  ["POST", /^\/api\/competitions\/import$/],
   ["POST", /^\/api\/restore$/],
 ];
 const READ_PATHS = ["/api/health", "/api/dashboard", "/api/competitions", "/api/entries", "/api/beers", "/api/metrics", "/api/profile"];

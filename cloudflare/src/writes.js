@@ -20,6 +20,7 @@ import {
   entryNeedsABeer,
 } from "./models.js";
 import { ValidationError, parseModel } from "./validate.js";
+import { ImportError, importCompetitionFromUrl } from "./importer.js";
 
 export class HttpError extends Error {
   constructor(status, detail) {
@@ -287,6 +288,17 @@ on("POST", "/api/competitions", async ({ db, env, body }) => {
   const comp = await fetchCompetition(db, res.meta.last_row_id);
   return computeCompetitionFields(comp, [], settingsFrom(env).today);
 }, 201);
+
+// Read a competition's web page into form fields. Nothing is saved.
+on("POST", "/api/competitions/import", async ({ env, body }) => {
+  const { data } = parseModel(body, { url: { type: "str", required: true, minLen: 1, maxLen: 500 } });
+  try {
+    return await importCompetitionFromUrl(data.url, settingsFrom(env).timezone);
+  } catch (err) {
+    if (err instanceof ImportError) throw new HttpError(400, err.message);
+    throw err;
+  }
+});
 
 on("PUT", `/api/competitions/${ID}`, async ({ db, env, body, id }) => {
   const { data } = parseModel(body, CompetitionPayload);

@@ -41,7 +41,7 @@ SAME_BYTES_PATHS = ["/", "/guide", "/static/app.js", "/static/styles.css", "/sta
 # Keys only the Worker adds; the Python app may gain them later.
 WORKER_ONLY_KEYS = {("/api/health", "platform")}
 # Not on Cloudflare yet (stage 3): the Worker must answer 501 with a message.
-LATER_CALLS = [("POST", "/api/restore"), ("POST", "/api/competitions/import"),
+LATER_CALLS = [("POST", "/api/restore"),
                ("POST", "/api/entries/1/score-sheets"), ("DELETE", "/api/score-sheets/1"),
                ("GET", "/api/export/json"), ("GET", "/api/backup"), ("GET", "/api/calendar.ics")]
 # Set when the row is written, so they differ between the two servers.
@@ -270,6 +270,13 @@ def write_steps(has_data: bool):
         ("PUT", "/api/profile", {"name": " Doug  ", "email": "d@x.test", "clubs": "Kölsch Club", "extra": 1,
                                  "aha_number": 12345}),
         ("PUT", "/api/profile", {"phone": "x" * 51}),
+        # Import: only answers that need no network (bad or private addresses).
+        ("POST", "/api/competitions/import", {"url": "file:///etc/passwd"}),
+        ("POST", "/api/competitions/import", {"url": "http://127.0.0.1/"}),
+        ("POST", "/api/competitions/import", {"url": "https://beerawardsplatform.com/signin"}),
+        ("POST", "/api/competitions/import", {"url": "not a url"}),
+        ("POST", "/api/competitions/import", {"url": ""}),
+        ("POST", "/api/competitions/import", {}),
         ("GET", "/api/competitions/1", None),
         ("DELETE", "/api/profile", None),
         ("PUT", lambda i: f"/api/beers/{i['beer']}/archive", {"mode": "active"}),
@@ -420,7 +427,12 @@ def run_set(name: str, sql: str, tmp: Path) -> list[str]:
 
 
 def main() -> int:
-    failed = False
+    import importer_parity
+    found = importer_parity.run()
+    print(f"importer: {'OK' if not found else f'{len(found)} differences'}")
+    for p in found[:40]:
+        print("   ", p)
+    failed = bool(found)
     with tempfile.TemporaryDirectory() as tmp_name:
         for name, sql in DATA_SETS.items():
             problems = run_set(name, sql, Path(tmp_name))
