@@ -17,6 +17,7 @@ import { exportCsv, exportJson } from "./exports.js";
 import { deleteScoreSheet, getScoreSheet, uploadScoreSheets } from "./sheets.js";
 import { HttpError } from "./writes.js";
 import scoreSheetsTool from "./tools/score-sheets.html";
+import { getMhp, saveMhpLink } from "./mhp.js";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -58,7 +59,32 @@ async function handleSheets(request, env, path) {
   }
 }
 
+// MHP record (Cloudflare-only, src/mhp.js): GET /api/mhp, PUT /api/mhp/link.
+async function handleMhp(request, env, path) {
+  if (path !== "/api/mhp" && path !== "/api/mhp/link") return null;
+  try {
+    if (path === "/api/mhp" && request.method === "GET") {
+      return json(await getMhp(env, new URL(request.url).searchParams.get("refresh") === "1"));
+    }
+    if (path === "/api/mhp/link" && request.method === "PUT") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return detail(422, "Send the link as JSON: {\"url\": \"...\"}");
+      }
+      return json(await saveMhpLink(env, body));
+    }
+    return detail(405, "Method Not Allowed");
+  } catch (err) {
+    if (err instanceof HttpError) return detail(err.status, err.detail);
+    throw err;
+  }
+}
+
 async function handleApi(request, env, path) {
+  const mhp = await handleMhp(request, env, path);
+  if (mhp) return mhp;
   const sheets = await handleSheets(request, env, path);
   if (sheets) return sheets;
   const method = request.method;

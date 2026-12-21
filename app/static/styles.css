@@ -1496,3 +1496,33 @@ tr.is-archived td:last-child { opacity: 1; }
 .cal-link { font-size: 0.78rem; white-space: nowrap; color: var(--accent); text-decoration: none; }
 .cal-link:hover { text-decoration: underline; }
 #btnAddJudgingDay { align-self: flex-start; width: auto; }
+
+/* MHP tab (Cloudflare version only) */
+.mhp-link-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.mhp-link-row .input { flex: 1 1 380px; }
+.mhp-rank { font-size: 1.4rem; }
+.mhp-checklist { list-style: none; padding: 0; margin: 0 0 8px; }
+.mhp-checklist li { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 4px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.mhp-checklist .mhp-groups { grid-column: 2 / -1; }
+.mhp-check { font-weight: 700; }
+.mhp-met .mhp-check, .mhp-met .mhp-gap, p.mhp-met { color: var(--success); }
+.mhp-short .mhp-check, .mhp-short .mhp-gap { color: var(--warn); }
+.mhp-have { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.mhp-gap { font-weight: 700; }
+tr.mhp-hot td { background: var(--accent-soft); }
+.mhp-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 18px; }
+.mhp-award-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.86rem; margin-bottom: 4px; }
+.mhp-bar { height: 8px; border-radius: 99px; background: var(--bg-muted); overflow: hidden; }
+.mhp-bar span { display: block; height: 100%; background: var(--accent); }
+.mhp-stars { margin: 0; padding-left: 18px; }
+.mhp-stars li { margin: 4px 0; }
+.mhp-styles summary { cursor: pointer; list-style: revert; }
+.mhp-styles summary h3 { display: inline; }
+.mhp-cat { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.mhp-cat-name { width: 220px; font-size: 0.8rem; color: var(--text-muted); }
+.mhp-chip { font-size: 0.75rem; padding: 2px 7px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.mhp-chip.s43 { background: var(--success-soft); color: var(--success); font-weight: 700; }
+.mhp-chip.s38 { background: var(--info-soft); color: var(--info); }
+.mhp-chip.s30 { background: var(--purple-soft); color: var(--purple); }
+.mhp-chip.s21 { background: var(--warn-soft); color: var(--warn); }
+.mhp-chip.s0 { background: var(--bg-muted); color: var(--text-muted); }

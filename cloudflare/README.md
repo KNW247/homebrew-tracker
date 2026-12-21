@@ -95,6 +95,13 @@ npm test             # parity test: Worker vs Python app (needs pip install -r r
   by beer and style. Every match is shown for checking before anything uploads, and sheets
   already attached are skipped. It uses the same upload as the + Sheet button.
 
+- **MHP tab**: the brewer's Master Homebrewer Program record, read from the MHP
+  spreadsheet MHP shares by link. Paste the link once on the tab; it is kept in the
+  database (app_settings), never in code. Shows rank, stars, award progress, score-sheet
+  counts by minimum score, and the next rank's requirements against those counts, with the
+  subcategories closest to the next rank's minimum score. Re-read every few hours (or with
+  Refresh). The tab only appears on this version: the Python app has no /api/mhp.
+
 ## Roadmap (beyond the four stages)
 
 - **Share button:** a button in the app that copies the link to Nic's project

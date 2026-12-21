@@ -47,6 +47,7 @@
     tabBeers: document.getElementById("tabBeers"),
     tabCalendar: document.getElementById("tabCalendar"),
     tabResults: document.getElementById("tabResults"),
+    tabMhp: document.getElementById("tabMhp"),
     compEntered: document.getElementById("compEntered"),
     compPaid: document.getElementById("compPaid"),
     compJudging: document.getElementById("compJudging"),
@@ -1847,6 +1848,170 @@
       </div>`;
   }
 
+  // ------------------------------------------------------------------ MHP tab
+  // The Master Homebrewer Program record. Only a server that answers /api/mhp (the
+  // Cloudflare version) shows this tab; elsewhere it stays hidden.
+  async function showMhpTabIfAvailable() {
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      const health = await res.json();
+      if (health.platform === "cloudflare") els.tabMhp.classList.remove("hidden");
+    } catch (err) {
+      /* no MHP tab */
+    }
+  }
+
+  async function loadMhp(refresh = false) {
+    state.mhpLoading = true;
+    try {
+      state.mhp = await apiRequest(`/api/mhp${refresh ? "?refresh=1" : ""}`);
+    } catch (err) {
+      state.mhp = { configured: true, error: err.message };
+    }
+    state.mhpLoading = false;
+    if (state.view === "mhp") renderMhpView();
+  }
+
+  function mhpLinkForm(message) {
+    return `
+      <section class="results-panel mhp-link">
+        <h3>Your MHP record</h3>
+        <p class="muted-small">${message}</p>
+        <div class="mhp-link-row">
+          <input class="input" id="mhpLinkInput" type="url" placeholder="https://docs.google.com/spreadsheets/d/... or https://drive.google.com/file/d/..." />
+          <button class="btn btn-primary" type="button" id="mhpLinkSave">Save link</button>
+        </div>
+        <p class="muted-small">Use the link to your current MHP file (e.g. "YOUR NAME 2026.xlsx"). It's kept in your tracker's database only.</p>
+      </section>`;
+  }
+
+  function renderMhpView() {
+    const d = state.mhp;
+    if (!d) {
+      els.mainContent.innerHTML = `<div class="empty-state"><h3>Loading your MHP record…</h3></div>`;
+      if (!state.mhpLoading) loadMhp();
+      return;
+    }
+    if (!d.configured) {
+      els.mainContent.innerHTML = `<div class="results-wrap">${mhpLinkForm("Paste the link to your MHP spreadsheet. The tracker reads it from Google Drive, so it stays up to date as MHP updates it.")}</div>`;
+      wireMhp();
+      return;
+    }
+    if (d.error) {
+      els.mainContent.innerHTML = `<div class="results-wrap">
+        <div class="comp-followup">${escapeHtml(d.error)} <button class="btn btn-secondary btn-sm" type="button" data-mhp="refresh">Try again</button></div>
+        ${mhpLinkForm("Or paste a different link:")}</div>`;
+      wireMhp();
+      return;
+    }
+
+    const stars = d.stars || {};
+    const starText = ["gold", "silver", "bronze"].filter((k) => stars[k]).map((k) => `${stars[k]} ${k[0].toUpperCase()}${k.slice(1)}`).join(" · ") || "None yet";
+    const nb = d.next_bump;
+    const bumpRows = nb ? nb.items.map((it) => `
+      <li class="${it.met ? "mhp-met" : "mhp-short"}">
+        <span class="mhp-check">${it.met ? "✓" : "○"}</span>
+        <span class="mhp-req">${escapeHtml(it.label)}</span>
+        <span class="mhp-have">${it.have} of ${it.need}</span>
+        <span class="mhp-gap">${it.met ? "Met" : `Need ${it.short} more`}</span>
+        ${it.groups ? `<div class="muted-small mhp-groups">${Object.entries(it.groups).map(([k, v]) => `${escapeHtml(k)} ${v}`).join(" · ")}</div>` : ""}
+      </li>`).join("") : "";
+    const smlchShort = nb && nb.items.some((it) => it.groups && !it.met);
+    const near = (d.near_misses || []).map((st) => `
+      <tr${smlchShort && st.group ? ' class="mhp-hot"' : ""}>
+        <td>${escapeHtml(st.code)}</td><td>${escapeHtml(st.style)}</td><td>${st.score}</td>
+        <td>+${st.short}</td><td>${st.group ? escapeHtml(st.group) : ""}</td></tr>`).join("");
+    const counts = d.score_counts || { thresholds: [], rows: [] };
+    const awards = [...(d.awards || [])].sort((a, b) => (b.count / b.target) - (a.count / a.target));
+    const scoreClass = (v) => (v >= 43 ? "s43" : v >= 38 ? "s38" : v >= 30 ? "s30" : v >= 21 ? "s21" : "s0");
+    const byCat = new Map();
+    for (const st of d.styles || []) {
+      if (!byCat.has(st.category)) byCat.set(st.category, []);
+      byCat.get(st.category).push(st);
+    }
+
+    els.mainContent.innerHTML = `
+      <div class="results-wrap mhp">
+        <section class="results-panel">
+          <h3>Where I'm at</h3>
+          <section class="summary-grid results-tiles">
+            <article class="stat-card"><div class="stat-label">Rank</div><div class="stat-value mhp-rank">${escapeHtml(d.rank || "—")}</div>
+              <div class="stat-sub">Member #${escapeHtml(d.member_number || "—")}${d.good_thru ? ` · good through ${escapeHtml(formatDate(d.good_thru))}` : ""}</div></article>
+            <article class="stat-card"><div class="stat-label">Brewing stars</div><div class="stat-value">${(stars.gold || 0) + (stars.silver || 0) + (stars.bronze || 0)}</div>
+              <div class="stat-sub">${escapeHtml(starText)}</div></article>
+            ${counts.rows.length ? `<article class="stat-card"><div class="stat-label">Subcategories at 43+</div>
+              <div class="stat-value">${counts.rows[0].values[counts.thresholds.indexOf("43+")] ?? "—"}</div>
+              <div class="stat-sub">${counts.thresholds.map((t, i) => `${escapeHtml(t)}: ${counts.rows[0].values[i]}`).join(" · ")}</div></article>` : ""}
+          </section>
+        </section>
+
+        ${nb ? `<section class="results-panel">
+          <h3>Next bump: ${escapeHtml(nb.rank)} <span class="muted-small">(score sheets of ${nb.min_score} or more)</span></h3>
+          ${nb.met ? `<p class="mhp-met">You meet every requirement. MHP should move you up at their next update.</p>` : ""}
+          <ul class="mhp-checklist">${bumpRows}</ul>
+          ${near ? `<h4>Closest bumps: subcategories just under ${nb.min_score}</h4>
+            <p class="muted-small">A ${nb.min_score} in any of these adds to your count${smlchShort ? "; the highlighted ones (lager, sour, mead, cider, historical) also help the lager/sour/mead/cider/historical requirement" : ""}.</p>
+            <div class="entries-table-wrap"><table class="entries-table"><thead><tr><th>Sub</th><th>Style</th><th>Best</th><th>To go</th><th>Group</th></tr></thead>
+            <tbody>${near}</tbody></table></div>` : ""}
+        </section>` : ""}
+
+        <section class="results-panel">
+          <h3>Score sheets by minimum score</h3>
+          <div class="entries-table-wrap"><table class="entries-table"><thead><tr><th></th>${counts.thresholds.map((t) => `<th>${escapeHtml(t)}</th>`).join("")}</tr></thead>
+          <tbody>${counts.rows.map((r) => `<tr><td>${escapeHtml(r.label.replace(/ with min score/i, ""))}</td>${r.values.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        </section>
+
+        <section class="results-panel">
+          <h3>Awards</h3>
+          <div class="mhp-awards">${awards.map((a) => `
+            <div class="mhp-award"><div class="mhp-award-head"><span>${escapeHtml(a.name)}</span><span class="muted-small">${a.count} of ${a.target}</span></div>
+            <div class="mhp-bar"><span style="width:${Math.min(100, Math.round((a.count / a.target) * 100))}%"></span></div></div>`).join("")}</div>
+        </section>
+
+        ${(d.star_details || []).length ? `<section class="results-panel"><h3>Stars earned</h3>
+          <ul class="mhp-stars">${d.star_details.map((s) => `<li><strong>${escapeHtml(s.type)}</strong> · ${escapeHtml(s.for)}${s.details ? `<div class="muted-small">${escapeHtml(s.details)}</div>` : ""}</li>`).join("")}</ul></section>` : ""}
+
+        <details class="results-panel mhp-styles"><summary><h3>Best score in every subcategory</h3></summary>
+          <p class="muted-small">43+ · 38+ · 30+ · 21+ · none yet</p>
+          ${[...byCat.entries()].map(([cat, list]) => `<div class="mhp-cat"><span class="mhp-cat-name">${escapeHtml(cat)}</span>
+            ${list.map((st) => `<span class="mhp-chip ${scoreClass(st.score)}" title="${escapeHtml(st.style)}">${escapeHtml(st.code)} ${st.score || "–"}</span>`).join("")}</div>`).join("")}
+        </details>
+
+        <p class="muted-small">From your MHP file${d.fetched_at ? `, read ${escapeHtml(new Date(d.fetched_at).toLocaleString())}` : ""}.
+          <button class="btn btn-ghost btn-sm" type="button" data-mhp="refresh">Refresh</button>
+          ${d.source_url ? `<a href="${escapeHtml(d.source_url)}" target="_blank" rel="noopener noreferrer">Open the file ↗</a>` : ""}
+          <button class="btn btn-ghost btn-sm" type="button" data-mhp="change">Change link</button></p>
+      </div>`;
+    wireMhp();
+  }
+
+  function wireMhp() {
+    for (const btn of els.mainContent.querySelectorAll("[data-mhp=refresh]")) {
+      btn.addEventListener("click", () => { state.mhp = null; renderMhpView(); loadMhp(true); });
+    }
+    for (const btn of els.mainContent.querySelectorAll("[data-mhp=change]")) {
+      btn.addEventListener("click", () => { state.mhp = { configured: false }; renderMhpView(); });
+    }
+    const save = document.getElementById("mhpLinkSave");
+    if (save) {
+      save.addEventListener("click", async () => {
+        const url = document.getElementById("mhpLinkInput").value.trim();
+        if (!url) return;
+        save.disabled = true;
+        try {
+          state.mhp = await apiRequest("/api/mhp/link", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+          });
+        } catch (err) {
+          state.mhp = { configured: true, error: err.message };
+        }
+        renderMhpView();
+      });
+    }
+  }
+
   function setView(view) {
     state.view = view;
     for (const [name, tab] of [
@@ -1855,6 +2020,7 @@
       ["beers", els.tabBeers],
       ["entries", els.tabEntries],
       ["results", els.tabResults],
+      ["mhp", els.tabMhp],
     ]) {
       tab.classList.toggle("active", name === view);
       tab.setAttribute("aria-selected", String(name === view));
@@ -1940,6 +2106,8 @@
       focusPendingBeer();
     } else if (state.view === "results") {
       renderResultsView();
+    } else if (state.view === "mhp") {
+      renderMhpView();
     } else {
       renderEntriesView(compMap);
     }
@@ -3080,6 +3248,7 @@
     els.tabBeers.addEventListener("click", () => setView("beers"));
     els.tabEntries.addEventListener("click", () => setView("entries"));
     els.tabResults.addEventListener("click", () => setView("results"));
+    els.tabMhp.addEventListener("click", () => setView("mhp"));
 
     els.filterSearch.addEventListener("input", (e) => {
       state.filters.search = e.target.value.trim();
@@ -3521,4 +3690,5 @@
 
   bindEvents();
   loadDashboard().catch((err) => showToast(err.message, true));
+  showMhpTabIfAvailable();
 })();
