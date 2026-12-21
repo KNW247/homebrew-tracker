@@ -1461,6 +1461,120 @@
       </section>`;
   }
 
+  // ---- Breakdowns by year, state, and style by year (worked out here from m.results) ----
+
+  const resultYear = (r) => (r.date || "").slice(0, 4) || "No date";
+
+  // Placings counted one by one, the way a spreadsheet tally does: a 1st that also won
+  // Best of Show counts as two wins, and HMs count. Medals stay one per entry.
+  function tallyResults(rows) {
+    const t = { comps: new Set(), entries: 0, first: 0, second: 0, third: 0, hm: 0, bos1: 0, bos2: 0, bos3: 0, bosHm: 0, medals: 0, scores: [] };
+    for (const r of rows) {
+      const { cat, bos } = entryPlaces(r);
+      t.comps.add(r.competition_id);
+      t.entries += 1;
+      if (cat === "1st") t.first += 1;
+      else if (cat === "2nd") t.second += 1;
+      else if (cat === "3rd") t.third += 1;
+      else if (cat.startsWith("HM")) t.hm += 1;
+      if (bos === "1st") t.bos1 += 1;
+      else if (bos === "2nd") t.bos2 += 1;
+      else if (bos === "3rd") t.bos3 += 1;
+      else if (bos.startsWith("HM")) t.bosHm += 1;
+      if (MEDALS.includes(cat) || MEDALS.includes(bos)) t.medals += 1;
+      if (r.score !== null && r.score !== undefined) t.scores.push(Number(r.score));
+    }
+    t.wins = t.first + t.second + t.third + t.hm + t.bos1 + t.bos2 + t.bos3 + t.bosHm;
+    t.avg = t.scores.length ? t.scores.reduce((a, b) => a + b, 0) / t.scores.length : null;
+    return t;
+  }
+
+  function groupResults(rows, keyFn) {
+    const groups = new Map();
+    for (const r of rows) {
+      const k = keyFn(r);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    return groups;
+  }
+
+  function renderTallyTable(title, rows, keyFn, keyLabel, sortKeys) {
+    if (!rows.length) return "";
+    const groups = groupResults(rows, keyFn);
+    const keys = sortKeys([...groups.keys()], groups);
+    const cell = (v) => (v ? String(v) : '<span class="muted-small">0</span>');
+    const line = (label, t, strong = false) => `<tr${strong ? ' class="tally-total"' : ""}>
+        <td>${strong ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</td>
+        <td>${t.comps.size}</td><td>${t.entries}</td>
+        <td>${cell(t.first)}</td><td>${cell(t.second)}</td><td>${cell(t.third)}</td><td>${cell(t.hm)}</td>
+        <td>${cell(t.bos1)}</td><td>${cell(t.bos2)}</td><td>${cell(t.bos3)}</td>
+        <td><strong>${t.wins}</strong></td><td>${t.medals}</td><td>${fmtPct(t.entries ? t.medals / t.entries : null)}</td><td>${fmtScore(t.avg)}</td></tr>`;
+    return `
+      <section class="results-panel">
+        <h3>${escapeHtml(title)}</h3>
+        <div class="entries-table-wrap">
+          <table class="entries-table compact">
+            <thead><tr><th>${escapeHtml(keyLabel)}</th><th>Comps</th><th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
+              <th title="Best of Show 1st">BOS 1st</th><th title="Best of Show 2nd">BOS 2nd</th><th title="Best of Show 3rd">BOS 3rd</th>
+              <th title="Every placing counted, incl. HM and Best of Show">Total wins</th><th title="Entries placing 1st–3rd or Best of Show, one per entry">Medals</th>
+              <th>Medal rate</th><th>Avg</th></tr></thead>
+            <tbody>
+              ${keys.map((k) => line(k, tallyResults(groups.get(k)))).join("")}
+              ${keys.length > 1 ? line("All", tallyResults(rows), true) : ""}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
+  // Medals and judged entries for each style, one column per year.
+  function renderStyleByYear(rows) {
+    if (!rows.length) return "";
+    const years = [...new Set(rows.map(resultYear))].sort().reverse();
+    const byStyle = groupResults(rows, (r) => (r.bjcp_style || "").trim() || "No style");
+    const styles = [...byStyle.keys()].sort((a, b) => {
+      const ta = tallyResults(byStyle.get(a));
+      const tb = tallyResults(byStyle.get(b));
+      return tb.medals - ta.medals || tb.entries - ta.entries || a.localeCompare(b, undefined, { numeric: true });
+    });
+    const cell = (list) => {
+      if (!list || !list.length) return '<td><span class="muted-small">—</span></td>';
+      const t = tallyResults(list);
+      return `<td title="${escapeHtml(`${t.medals} medals from ${t.entries} judged · avg ${fmtScore(t.avg)}`)}">${t.medals ? `<strong>${t.medals}</strong>` : "0"}<span class="muted-small">/${t.entries}</span></td>`;
+    };
+    return `
+      <section class="results-panel">
+        <h3>Medals by style and year <span class="muted-small">(medals / judged)</span></h3>
+        <div class="entries-table-wrap">
+          <table class="entries-table compact">
+            <thead><tr><th>Style</th>${years.map((y) => `<th>${escapeHtml(y)}</th>`).join("")}<th>All</th></tr></thead>
+            <tbody>
+              ${styles
+                .map((s) => {
+                  const list = byStyle.get(s);
+                  const byYear = groupResults(list, resultYear);
+                  return `<tr><td>${escapeHtml(s)}</td>${years.map((y) => cell(byYear.get(y))).join("")}${cell(list)}</tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
+  function renderBreakdowns(results) {
+    if (!results.length) return "";
+    const compState = new Map(state.competitions.map((c) => [c.id, (c.location || "").trim()]));
+    const stateOf = (r) => compState.get(r.competition_id) || "No state";
+    return `
+      ${renderTallyTable("Results by year", results, resultYear, "Year", (keys) => keys.sort().reverse())}
+      ${renderTallyTable("Results by state", results, stateOf, "State", (keys, groups) =>
+        keys.sort((a, b) => tallyResults(groups.get(b)).wins - tallyResults(groups.get(a)).wins || a.localeCompare(b))
+      )}
+      ${renderStyleByYear(results)}`;
+  }
+
   function renderResultsView() {
     const m = state.metrics;
     if (!m) {
@@ -1503,6 +1617,7 @@
           ${renderStyleAverages(m.by_style)}
           ${renderSectionAverages(m.section_averages)}
         </div>
+        ${renderBreakdowns(results)}
         ${renderBatchGroups(m.batch_groups)}
         <section class="results-panel">
           <h3>All results <span class="muted-small">(${results.length})</span></h3>
