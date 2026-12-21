@@ -5,6 +5,9 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Serve the app at homebrew-tracker.<your-subdomain>.workers.dev.
+  "workers_dev": true,
+  "preview_urls": false,
 
   // The screens are Nic's app/static files, served as they are. The Worker runs first for
   // every request so /static/... and / map onto them the same way the Python app does.
