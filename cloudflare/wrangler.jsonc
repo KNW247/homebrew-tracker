@@ -33,7 +33,7 @@
       "binding": "DB",
       "database_name": "homebrew-tracker",
       // Paste the Database ID from the Cloudflare dashboard here (README.md, step 2).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "d037f213-889f-4981-9501-2edbfa121fd1",
       "migrations_dir": "migrations"
     }
   ]
