@@ -234,6 +234,13 @@
     { key: "overall", label: "Overall", max: 10 },
   ];
 
+  // Wins of one entry: its category place (1st–3rd or HM) and its Best of Show place each
+  // count as a win, so a 1st that also took BOS is two wins.
+  function entryWins(e) {
+    const { cat, bos } = entryPlaces(e);
+    return (cat !== "None" ? 1 : 0) + (bos !== "None" ? 1 : 0);
+  }
+
   // Category and Best of Show places of an entry (older data may only have award).
   function entryPlaces(e) {
     if (e.category_place !== undefined || e.bos_place !== undefined) {
@@ -398,7 +405,7 @@
       ? `${s.scored_entries} scored · Best: ${Number(s.highest_score).toFixed(1)}`
       : "No scored entries yet";
 
-    els.statAwardsTotal.textContent = String(s.total_medals || 0);
+    els.statAwardsTotal.textContent = String(state.entries.reduce((n, e) => n + entryWins(e), 0));
     const aw = s.award_counts || {};
     const awParts = [];
     for (const key of ["BOS", "1st", "2nd", "3rd", "HM"]) {
@@ -820,14 +827,15 @@
       const comps = byYear.get(year);
       const open = !collapsedArchiveYears.has(year);
       const entries = comps.reduce((n, c) => n + (c.entry_count || 0), 0);
-      const medals = comps.reduce((n, c) => n + (c.medal_count || 0), 0);
+      const compIds = new Set(comps.map((c) => c.id));
+      const wins = state.entries.filter((e) => compIds.has(e.competition_id)).reduce((n, e) => n + entryWins(e), 0);
       return `
         <section class="archive-year">
           <button class="archive-year-head" type="button" data-action="toggle-archive-year" data-year="${escapeHtml(year)}"
             aria-expanded="${open ? "true" : "false"}">
             <span class="caret">${open ? "\u25BE" : "\u25B8"}</span>
             <span class="archive-year-title">${escapeHtml(year)}</span>
-            <span class="muted-small">Archived · ${comps.length} competition${comps.length === 1 ? "" : "s"} · ${entries} entr${entries === 1 ? "y" : "ies"} · ${medals} medal${medals === 1 ? "" : "s"}</span>
+            <span class="muted-small">Archived · ${comps.length} competition${comps.length === 1 ? "" : "s"} · ${entries} entr${entries === 1 ? "y" : "ies"} · ${wins} win${wins === 1 ? "" : "s"}</span>
           </button>
           ${open ? comps.map(cardHtml).join("") : ""}
         </section>`;
@@ -1040,7 +1048,7 @@
     const name = batches[0].name;
     const styles = [...new Set(batches.map((b) => b.bjcp_style).filter(Boolean))];
     const entries = batches.reduce((n, b) => n + (b.entries || []).length, 0);
-    const medals = batches.reduce((n, b) => n + (b.medal_count || 0), 0);
+    const wins = batches.reduce((n, b) => n + (b.entries || []).reduce((m, e) => m + entryWins(e), 0), 0);
     const scores = batches.map((b) => b.best_score).filter((s) => s !== null && s !== undefined);
     const counted = batches.filter((b) => b.bottles_left !== null && b.bottles_left !== undefined);
     const bottles = counted.length
@@ -1058,7 +1066,7 @@
           <div class="muted-small">${count}${late}</div>
         </td>
         <td>${styles.length ? styles.map(escapeHtml).join(", ") : '<span class="muted-small">—</span>'}</td>
-        <td><span class="muted-small">${entries ? `${entries} entr${entries === 1 ? "y" : "ies"}${medals ? ` · ${medals} medal${medals === 1 ? "" : "s"}` : ""}` : "Not entered yet"}</span></td>
+        <td><span class="muted-small">${entries ? `${entries} entr${entries === 1 ? "y" : "ies"}${wins ? ` · ${wins} win${wins === 1 ? "" : "s"}` : ""}` : "Not entered yet"}</span></td>
         <td>${bottles}</td>
         <td class="score-cell">${formatBest(scores.length ? Math.max(...scores) : null)}</td>
         <td></td>
@@ -1439,7 +1447,7 @@
           <h4>${escapeHtml(g.recipe)}</h4>
           <div class="entries-table-wrap">
             <table class="entries-table compact">
-              <thead><tr><th>Batch</th><th>Beer</th><th>Status</th><th>Entries</th><th>Avg</th><th>Best</th><th>Medals</th>
+              <thead><tr><th>Batch</th><th>Beer</th><th>Status</th><th>Entries</th><th>Avg</th><th>Best</th><th>Wins</th>
                 ${SECTIONS.map((sec) => `<th title="${sec.label} average, out of ${sec.max}">${sec.label.slice(0, 5)}.</th>`).join("")}</tr></thead>
               <tbody>
                 ${g.batches
@@ -1448,7 +1456,7 @@
                       <td>${b.batch_number ? `#${escapeHtml(b.batch_number)}` : '<span class="muted-small">—</span>'}</td>
                       <td><button class="link-btn" type="button" data-action="open-beer" data-beer-id="${b.beer_id}">${escapeHtml(b.name)}</button></td>
                       <td>${escapeHtml(b.status)}</td><td>${b.entry_count}</td><td>${fmtScore(b.avg_score)}</td>
-                      <td>${fmtScore(b.best_score)}</td><td>${b.medal_count}</td>
+                      <td>${fmtScore(b.best_score)}</td><td>${(state.metrics ? state.metrics.results : []).filter((r) => r.beer_id === b.beer_id).reduce((n, r) => n + entryWins(r), 0)}</td>
                       ${SECTIONS.map((sec) => `<td>${fmtScore((b.section_averages || {})[sec.key])}</td>`).join("")}
                     </tr>`
                   )
@@ -1473,14 +1481,15 @@
   };
   const styleName = (r) => (r.bjcp_style || "").trim() || "No style";
 
-  // Placings counted one by one, the way a spreadsheet tally does: a 1st that also won
-  // Best of Show is two wins, and HMs count. Medals stay one per entry.
+  // Wins counted one by one: every category place (HM included) and every Best of Show
+  // place is a win, so a 1st that also took BOS is two wins. "Placed" is an entry with
+  // at least one win.
   function tallyResults(rows) {
     const t = { comps: new Set(), entries: 0, first: 0, second: 0, third: 0, hm: 0, bos1: 0, bos2: 0, bos3: 0, bosHm: 0,
-      medals: 0, scores: [], styles: new Set(), stylesMedaled: new Set(), cats: new Set(), catsMedaled: new Set() };
+      placed: 0, scores: [], styles: new Set(), stylesPlaced: new Set(), cats: new Set(), catsPlaced: new Set() };
     for (const r of rows) {
       const { cat, bos } = entryPlaces(r);
-      const medal = MEDALS.includes(cat) || MEDALS.includes(bos);
+      const placed = cat !== "None" || bos !== "None";
       t.comps.add(r.competition_id);
       t.entries += 1;
       if (cat === "1st") t.first += 1;
@@ -1491,24 +1500,24 @@
       else if (bos === "2nd") t.bos2 += 1;
       else if (bos === "3rd") t.bos3 += 1;
       else if (bos.startsWith("HM")) t.bosHm += 1;
-      if (medal) t.medals += 1;
+      if (placed) t.placed += 1;
       if (r.score !== null && r.score !== undefined) t.scores.push(Number(r.score));
       const style = (r.bjcp_style || "").trim();
       const category = styleCategory(style);
       if (style) {
         t.styles.add(style);
-        if (medal) t.stylesMedaled.add(style);
+        if (placed) t.stylesPlaced.add(style);
       }
       if (category) {
         t.cats.add(category);
-        if (medal) t.catsMedaled.add(category);
+        if (placed) t.catsPlaced.add(category);
       }
     }
     t.bos = t.bos1 + t.bos2 + t.bos3 + t.bosHm;
     t.wins = t.first + t.second + t.third + t.hm + t.bos;
     t.avg = t.scores.length ? t.scores.reduce((x, y) => x + y, 0) / t.scores.length : null;
     t.best = t.scores.length ? Math.max(...t.scores) : null;
-    t.rate = t.entries ? t.medals / t.entries : null;
+    t.rate = t.entries ? t.placed / t.entries : null;
     return t;
   }
 
@@ -1528,33 +1537,33 @@
       .filter(Boolean)
       .join(", ") || '<span class="muted-small">—</span>';
 
-  // A table with one row per group. opts.styleCols adds styles and categories medaled.
+  // A table with one row per group. opts.styleCols adds styles and categories placed in.
   function renderTallyTable(title, rows, keyFn, keyLabel, opts = {}) {
     if (!rows.length) return "";
     const groups = groupResults(rows, keyFn);
     const byWins = (a, b) => {
       const ta = tallyResults(groups.get(a));
       const tb = tallyResults(groups.get(b));
-      return tb.wins - ta.wins || tb.medals - ta.medals || (tb.avg || 0) - (ta.avg || 0) || String(a).localeCompare(String(b), undefined, { numeric: true });
+      return tb.wins - ta.wins || tb.placed - ta.placed || (tb.avg || 0) - (ta.avg || 0) || String(a).localeCompare(String(b), undefined, { numeric: true });
     };
     const keys = [...groups.keys()].sort(opts.sort || byWins);
     const label = opts.label || ((k) => k);
-    const extraHead = opts.styleCols ? '<th title="Styles medaled of styles entered">Styles</th><th title="BJCP categories medaled of categories entered">Categories</th>' : "";
+    const extraHead = opts.styleCols ? '<th title="Styles placed in, of styles entered">Styles</th><th title="BJCP categories placed in, of categories entered">Categories</th>' : "";
     const line = (name, t, total = false) => `<tr${total ? ' class="tally-total"' : ""}>
         <td>${total ? `<strong>${escapeHtml(name)}</strong>` : name}</td>
         ${opts.noComps ? "" : `<td>${t.comps.size}</td>`}<td>${t.entries}</td>
         <td>${zeroCell(t.first)}</td><td>${zeroCell(t.second)}</td><td>${zeroCell(t.third)}</td><td>${zeroCell(t.hm)}</td>
-        <td>${bosText(t)}</td><td><strong>${t.wins}</strong></td><td>${t.medals}</td><td>${fmtPct(t.rate)}</td>
+        <td>${bosText(t)}</td><td><strong>${t.wins}</strong></td><td>${fmtPct(t.rate)}</td>
         <td>${fmtScore(t.avg)}</td><td>${fmtScore(t.best)}</td>
-        ${opts.styleCols ? `<td>${t.stylesMedaled.size} of ${t.styles.size}</td><td>${t.catsMedaled.size} of ${t.cats.size}</td>` : ""}</tr>`;
+        ${opts.styleCols ? `<td>${t.stylesPlaced.size} of ${t.styles.size}</td><td>${t.catsPlaced.size} of ${t.cats.size}</td>` : ""}</tr>`;
     return `
       <section class="results-panel">
         <h3>${escapeHtml(title)}${opts.note ? ` <span class="muted-small">${escapeHtml(opts.note)}</span>` : ""}</h3>
         <div class="entries-table-wrap">
           <table class="entries-table compact">
             <thead><tr><th>${escapeHtml(keyLabel)}</th>${opts.noComps ? "" : "<th>Comps</th>"}<th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
-              <th>Best of Show</th><th title="Every placing counted, incl. HM and Best of Show">Total wins</th>
-              <th title="Entries placing 1st–3rd or Best of Show, one per entry">Medals</th><th>Medal rate</th><th>Avg</th><th>Best</th>${extraHead}</tr></thead>
+              <th>Best of Show</th><th title="Every place counted, HM and Best of Show included">Wins</th>
+              <th title="Share of judged entries that placed (HM included)">Placing rate</th><th>Avg</th><th>Best</th>${extraHead}</tr></thead>
             <tbody>
               ${keys.map((k) => line(label(k, groups.get(k)), tallyResults(groups.get(k)))).join("")}
               ${opts.total && keys.length > 1 ? line("All", tallyResults(rows), true) : ""}
@@ -1585,7 +1594,7 @@
         <div class="entries-table-wrap">
           <table class="entries-table compact">
             <thead><tr><th>Date</th><th>Competition</th><th>State</th><th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
-              <th>Best of Show</th><th title="Every placing counted, incl. HM and Best of Show">Total wins</th><th>Avg</th><th>Best</th></tr></thead>
+              <th>Best of Show</th><th title="Every place counted, HM and Best of Show included">Wins</th><th>Avg</th><th>Best</th></tr></thead>
             <tbody>
               ${ids
                 .map((id) => {
@@ -1702,12 +1711,11 @@
     const results = resultsYear ? matching.filter((r) => resultYear(r) === resultsYear) : matching;
     const t = tallyResults(results);
     const tiles = [
-      ["Total wins", t.wins, `${t.first} 1st · ${t.second} 2nd · ${t.third} 3rd · ${t.hm} HM · ${t.bos} BOS`],
-      ["Medals", t.medals, "entries placing 1st–3rd or BOS"],
-      ["Medal rate", fmtPct(t.rate), `${t.entries} judged entries`],
+      ["Wins", t.wins, `${t.first} 1st · ${t.second} 2nd · ${t.third} 3rd · ${t.hm} HM · ${t.bos} BOS`],
+      ["Placing rate", fmtPct(t.rate), `${t.placed} of ${t.entries} judged entries placed`],
       ["Average score", fmtScore(t.avg), `${t.scores.length} scored · best ${fmtScore(t.best)}`],
-      ["Styles medaled", `${t.stylesMedaled.size} of ${t.styles.size}`, "styles entered"],
-      ["Categories medaled", `${t.catsMedaled.size} of ${t.cats.size}`, "BJCP categories entered"],
+      ["Styles placed", `${t.stylesPlaced.size} of ${t.styles.size}`, "styles entered"],
+      ["Categories placed", `${t.catsPlaced.size} of ${t.cats.size}`, "BJCP categories entered"],
     ];
     const trend = m.score_trend.filter((p) => !resultsYear || (p.date || "").slice(0, 4) === resultsYear);
     els.mainContent.innerHTML = `
@@ -1730,7 +1738,7 @@
             )
             .join("")}
         </section>
-        <p class="muted-small">Total wins counts every placing, HM and Best of Show included. Medals count each entry once for 1st–3rd or Best of Show.</p>
+        <p class="muted-small">Wins count every place, HM and Best of Show included: a 1st that also took Best of Show is two wins.</p>
         ${renderTallyTable("Year by year", results, resultYear, "Year", { sort: (a, b) => b.localeCompare(a), styleCols: true, total: !resultsYear, label: (k) => escapeHtml(k) })}
         ${renderDigDeeper(results, m)}
         ${renderSectionAverages(m.section_averages)}
