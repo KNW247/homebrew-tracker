@@ -1552,7 +1552,8 @@
       const tb = tallyResults(groups.get(b));
       return tb.wins - ta.wins || tb.placed - ta.placed || (tb.avg || 0) - (ta.avg || 0) || String(a).localeCompare(String(b), undefined, { numeric: true });
     };
-    const keys = [...groups.keys()].sort(opts.sort || byWins);
+    const allKeys = [...groups.keys()].sort(opts.sort || byWins);
+    const keys = allKeys.slice(0, opts.limit || Infinity);
     const label = opts.label || ((k) => k);
     const extraHead = opts.styleCols ? '<th title="Styles placed in, of styles entered">Styles</th><th title="BJCP categories placed in, of categories entered">Categories</th>' : "";
     const line = (name, t, total = false) => `<tr${total ? ' class="tally-total"' : ""}>
@@ -1564,7 +1565,7 @@
         ${opts.styleCols ? `<td>${t.stylesPlaced.size} of ${t.styles.size}</td><td>${t.catsPlaced.size} of ${t.cats.size}</td>` : ""}</tr>`;
     return `
       <section class="results-panel">
-        <h3>${escapeHtml(title)}${opts.note ? ` <span class="muted-small">${escapeHtml(opts.note)}</span>` : ""}</h3>
+        <h3>${escapeHtml(title)}${opts.note ? ` <span class="muted-small">${escapeHtml(opts.note)}</span>` : ""}${shownOf(keys.length, allKeys.length)}</h3>
         <div class="entries-table-wrap">
           <table class="entries-table compact">
             <thead><tr><th>${escapeHtml(keyLabel)}</th>${opts.noComps ? "" : "<th>Comps</th>"}<th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
@@ -1580,15 +1581,16 @@
   }
 
   // How each competition went, newest first: every competition with judged entries.
-  function renderByCompetition(results) {
+  function renderByCompetition(results, limit = Infinity) {
     if (!results.length) return "";
     const comps = new Map(state.competitions.map((c) => [c.id, c]));
     const groups = groupResults(results, (r) => r.competition_id);
-    const ids = [...groups.keys()].sort((a, b) => {
+    const allIds = [...groups.keys()].sort((a, b) => {
       const da = groups.get(a)[0].date || "";
       const db = groups.get(b)[0].date || "";
       return db.localeCompare(da) || String(a).localeCompare(String(b));
     });
+    const ids = allIds.slice(0, limit);
     const cell = (v) => (v ? String(v) : '<span class="muted-small">0</span>');
     const bosText = (t) =>
       [t.bos1 && `${t.bos1}× 1st`, t.bos2 && `${t.bos2}× 2nd`, t.bos3 && `${t.bos3}× 3rd`, t.bosHm && `${t.bosHm}× HM`]
@@ -1596,7 +1598,7 @@
         .join(", ") || '<span class="muted-small">—</span>';
     return `
       <section class="results-panel">
-        <h3>Results by competition <span class="muted-small">(${ids.length}, newest first)</span></h3>
+        <h3>Results by competition <span class="muted-small">(newest first)</span>${shownOf(ids.length, allIds.length)}</h3>
         <div class="entries-table-wrap">
           <table class="entries-table compact">
             <thead><tr><th>Date</th><th>Competition</th><th>State</th><th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
@@ -1620,10 +1622,11 @@
       </section>`;
   }
 
-  function renderAllResults(results) {
+  function renderAllResults(allResults, limit = Infinity) {
+    const results = allResults.slice(0, limit);
     return `
         <section class="results-panel">
-          <h3>All results <span class="muted-small">(${results.length})</span></h3>
+          <h3>All results${shownOf(results.length, allResults.length)}</h3>
           ${
             results.length
               ? `<div class="entries-table-wrap"><table class="entries-table compact">
@@ -1655,6 +1658,16 @@
   ];
   const BREAKDOWN_KEYS = BREAKDOWN_GROUPS.flatMap(([, items]) => items.map(([key]) => key));
   let resultsBreakdown = loadStored(BREAKDOWN_KEY, "competition");
+  // How many rows the View tables show: 10, 20 or all (0).
+  const RESULTS_LIMIT_KEY = "hb_results_limit";
+  const RESULTS_LIMITS = [[10, "Top 10"], [20, "Top 20"], [0, "All"]];
+  let resultsLimit = Number(loadStored(RESULTS_LIMIT_KEY, 10));
+  if (!RESULTS_LIMITS.some(([n]) => n === resultsLimit)) resultsLimit = 10;
+
+  // "(showing 10 of 70)" when a table is cut short, or "(70)" when it shows everything.
+  function shownOf(shown, total) {
+    return ` <span class="muted-small">(${shown < total ? `showing ${shown} of ${total}` : total})</span>`;
+  }
 
   function renderDigDeeper(results, m) {
     if (!BREAKDOWN_KEYS.includes(resultsBreakdown)) resultsBreakdown = "competition";
@@ -1671,21 +1684,31 @@
         return { name, avg_score: t.avg, entries: t.entries };
       });
     };
+    const limit = resultsLimit || Infinity;
     const empty = `<section class="results-panel"><p class="muted-small">No judged entries match. Mark a competition Judged and enter scores and places to see results here.</p></section>`;
     const body = results.length
       ? {
-          competition: () => renderByCompetition(results),
-          state: () => renderTallyTable("Results by state", results, stateOf, "State", { label: (k) => escapeHtml(k), total: true }),
-          beer: () => renderTallyTable("Results by beer", results, (r) => r.beer_name || "No name", "Beer", { label: (k) => escapeHtml(k), note: "(all batches of a beer together)" }),
-          style: () => renderTallyTable("Results by style", results, styleName, "Style", { label: (k) => escapeHtml(k) }),
-          category: () => renderTallyTable("Results by category", results, (r) => styleCategory(r.bjcp_style) || "None", "Category", { label: catLabel, note: "(BJCP category, all its styles together)" }),
-          batches: () => renderBatchGroups(m.batch_groups) + (resultsYear ? '<p class="muted-small">Batch comparison covers all years.</p>' : ""),
-          "style-avg": () => renderStyleAverages(styleAverages()),
-          all: () => renderAllResults(results),
+          competition: () => renderByCompetition(results, limit),
+          state: () => renderTallyTable("Results by state", results, stateOf, "State", { label: (k) => escapeHtml(k), total: true, limit }),
+          beer: () => renderTallyTable("Results by beer", results, (r) => r.beer_name || "No name", "Beer", { label: (k) => escapeHtml(k), note: "(all batches of a beer together)", limit }),
+          style: () => renderTallyTable("Results by style", results, styleName, "Style", { label: (k) => escapeHtml(k), limit }),
+          category: () => renderTallyTable("Results by category", results, (r) => styleCategory(r.bjcp_style) || "None", "Category", { label: catLabel, note: "(BJCP category, all its styles together)", limit }),
+          batches: () => {
+            const groups = m.batch_groups.slice(0, limit);
+            const more = groups.length < m.batch_groups.length ? `<p class="muted-small">Showing ${groups.length} of ${m.batch_groups.length} beers with more than one batch.</p>` : "";
+            return renderBatchGroups(groups) + more + (resultsYear ? '<p class="muted-small">Batch comparison covers all years.</p>' : "");
+          },
+          "style-avg": () => {
+            const rows = styleAverages().filter((r) => r.avg_score !== null).sort((a, b) => b.avg_score - a.avg_score);
+            const shown = rows.slice(0, limit);
+            return renderStyleAverages(shown) + (shown.length < rows.length ? `<p class="muted-small">Showing the top ${shown.length} of ${rows.length} styles.</p>` : "");
+          },
+          all: () => renderAllResults(results, limit),
         }[resultsBreakdown]() || empty
       : empty;
     return `
       <div class="breakdown-panel">
+        <div class="view-bar">
         <label class="breakdown-picker">
           <span>View</span>
           <select class="input" data-action="results-breakdown" aria-label="View">
@@ -1696,6 +1719,12 @@
             ).join("")}
           </select>
         </label>
+        <div class="limit-picker" role="radiogroup" aria-label="Rows to show">
+          ${RESULTS_LIMITS.map(
+            ([n, label]) => `<label class="limit-option"><input type="radio" name="results-limit" data-action="results-limit" value="${n}"${n === resultsLimit ? " checked" : ""} /> ${label}</label>`
+          ).join("")}
+        </div>
+        </div>
         ${body}
       </div>`;
   }
@@ -2951,6 +2980,13 @@
       renderAll();
     });
     els.mainContent.addEventListener("change", (e) => {
+      const limitRadio = e.target.closest('input[data-action="results-limit"]');
+      if (limitRadio) {
+        resultsLimit = Number(limitRadio.value);
+        saveStored(RESULTS_LIMIT_KEY, resultsLimit);
+        renderAll();
+        return;
+      }
       const yearSelect = e.target.closest('select[data-action="results-year"]');
       if (yearSelect) {
         resultsYear = yearSelect.value;
