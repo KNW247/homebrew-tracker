@@ -41,11 +41,34 @@ SAME_BYTES_PATHS = ["/", "/guide", "/static/app.js", "/static/styles.css", "/sta
 # Keys only the Worker adds; the Python app may gain them later.
 WORKER_ONLY_KEYS = {("/api/health", "platform")}
 # Not on Cloudflare yet (stage 3): the Worker must answer 501 with a message.
-LATER_CALLS = [("POST", "/api/restore"),
-               ("POST", "/api/entries/1/score-sheets"), ("DELETE", "/api/score-sheets/1"),
-               ("GET", "/api/backup"), ("GET", "/api/calendar.ics")]
-# Set when the row is written, so they differ between the two servers.
-CLOCK_KEYS = {"created_at", "updated_at"}
+LATER_CALLS = [("POST", "/api/restore"), ("GET", "/api/backup"), ("GET", "/api/calendar.ics")]
+# Set when the row is written, so they differ between the two servers. stored_filename
+# is a random name for a score sheet file.
+CLOCK_KEYS = {"created_at", "updated_at", "uploaded_at", "stored_filename"}
+MAX_UPLOAD_MB = 1
+PDF = b"%PDF-1.7\n% score sheet\n" + bytes(range(256)) * 4
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+JPG = b"\xff\xd8\xff\xe0" + b"\x11" * 64
+
+
+def multipart(files: list[tuple[str, bytes]]) -> tuple[bytes, str]:
+    boundary = "----paritytestboundary7MA4YWxk"
+    body = b""
+    for name, data in files:
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\n"
+                 "Content-Type: application/octet-stream\r\n\r\n").encode() + data + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def upload(url: str, files: list[tuple[str, bytes]]) -> tuple[int, bytes]:
+    body, ctype = multipart(files)
+    req = urllib.request.Request(url, method="POST", data=body, headers={"Content-Type": ctype})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as res:
+            return res.status, res.read()
+    except urllib.error.HTTPError as err:
+        return err.code, err.read()
 TABLES = ["competitions", "beers", "entries", "score_sheets", "judge_scores", "app_settings"]
 
 
@@ -323,6 +346,24 @@ def write_steps(has_data: bool):
                                                                     "entry_status": "Packaged", "judge_notes": "jn"}),
         ("PUT", lambda i: f"/api/entries/{i['entry']}", lambda i: {"competition_id": i["comp"], "beer_id": i["beer2"]}),
         ("PUT", "/api/entries/999999", lambda i: {"competition_id": i["comp"], "beer_name": "x"}),
+        # Score sheets (multipart uploads; see run_writes)
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("Sheet 1.pdf", PDF), ("photo.PNG", PNG)], "sheet"),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("K\u00e4se \u9152 (1).jpeg", JPG)], "sheet2"),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry2']}/score-sheets", [("dir/a<b>:c*?|.pdf", PDF)]),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("notes.txt", b"hello")]),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("fake.pdf", PNG)]),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("empty.pdf", b"")]),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("big.pdf", PDF + b"x" * (MAX_UPLOAD_MB * 1024 * 1024))]),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", [("ok.pdf", PDF), ("bad.gif", b"GIF89a")]),
+        ("UPLOAD", "/api/entries/999999/score-sheets", [("x.pdf", PDF)]),
+        ("UPLOAD", lambda i: f"/api/entries/{i['entry']}/score-sheets", []),
+        ("FILE", lambda i: f"/api/score-sheets/{i['sheet']}", None),
+        ("FILE", lambda i: f"/api/score-sheets/{i['sheet']}?download=1", None),
+        ("FILE", lambda i: f"/api/score-sheets/{i['sheet2']}?download=true", None),
+        ("FILE", "/api/score-sheets/999999", None),
+        ("DELETE", lambda i: f"/api/score-sheets/{i['sheet2']}", None),
+        ("DELETE", lambda i: f"/api/score-sheets/{i['sheet2']}", None),
+        ("FILE", lambda i: f"/api/score-sheets/{i['sheet2']}", None),
         ("PATCH", lambda i: f"/api/competitions/{i['comp']}/status", {"manual_status": "Shipped", "apply_to_entries": True}),
         ("PATCH", lambda i: f"/api/competitions/{i['comp2']}/status", {"manual_status": "judged", "apply_to_entries": "true"}),
         ("PATCH", "/api/competitions/999999/status", {"manual_status": "auto"}),
@@ -369,9 +410,24 @@ def run_writes(py: str, cf: str, has_data: bool) -> list[str]:
         method, path, body = step[:3]
         path = path(ids) if callable(path) else path
         body = body(ids) if callable(body) else body
-        ps, pb = get(py + path, method, body)
-        cs, cb = get(cf + path, method, body)
         label = f"write {n} {method} {path}"
+        if method == "FILE":
+            ps, pb, ph = get_with_headers(py + path)
+            cs, cb, ch = get_with_headers(cf + path)
+            if ps != cs or (ps == 200 and pb != cb):
+                problems.append(f"{label}: Python {ps}/{len(pb)}B, Worker {cs}/{len(cb)}B")
+            for h in ("content-type", "content-disposition", "x-content-type-options"):
+                if ps == 200 and ph.get(h) != ch.get(h):
+                    problems.append(f"{label} {h}: Python {ph.get(h)!r}, Worker {ch.get(h)!r}")
+            if ps != 200 and pb != cb:
+                problems.append(f"{label}: Python {pb!r}, Worker {cb!r}")
+            continue
+        if method == "UPLOAD":
+            ps, pb = upload(py + path, body)
+            cs, cb = upload(cf + path, body)
+        else:
+            ps, pb = get(py + path, method, body)
+            cs, cb = get(cf + path, method, body)
         if ps != cs:
             problems.append(f"{label}: status Python {ps}, Worker {cs}: {pb[:200]!r} / {cb[:200]!r}")
             continue
@@ -384,7 +440,7 @@ def run_writes(py: str, cf: str, has_data: bool) -> list[str]:
         for line in diff(pj, cj):
             problems.append(f"{label}{line}")
         if len(step) > 3 and ps < 300:
-            ids[step[3]] = pj["id"]
+            ids[step[3]] = pj[0]["id"] if isinstance(pj, list) else pj["id"]
     for path in JSON_PATHS:
         _, pb = get(py + path)
         _, cb = get(cf + path)
@@ -440,13 +496,13 @@ def run_set(name: str, sql: str, tmp: Path) -> list[str]:
 
     py_port, cf_port = free_port(), free_port()
     env = {**os.environ, "DB_PATH": str(py_db), "UPLOAD_DIR": str(tmp / name / "uploads"),
-           "TZ": TZ, "SQLITE_VFS": ""}
+           "TZ": TZ, "SQLITE_VFS": "", "MAX_UPLOAD_MB": str(MAX_UPLOAD_MB)}
     py_log, cf_log = tmp / name / "py.log", tmp / name / "cf.log"
     py = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory",
                            "--port", str(py_port)], cwd=ROOT, env=env,
                           stdout=py_log.open("w"), stderr=subprocess.STDOUT)
     cf = subprocess.Popen(["npx", "wrangler", "dev", "--local", "--persist-to", str(persist),
-                           "--port", str(cf_port), "--var", f"TZ:{TZ}", "--show-interactive-dev-session=false"],
+                           "--port", str(cf_port), "--var", f"TZ:{TZ}", "--var", f"MAX_UPLOAD_MB:{MAX_UPLOAD_MB}", "--show-interactive-dev-session=false"],
                           cwd=CF, env={**os.environ, "WRANGLER_SEND_METRICS": "false", "CI": "1"},
                           stdout=cf_log.open("w"), stderr=subprocess.STDOUT, start_new_session=True)
     try:
@@ -476,6 +532,11 @@ def run_set(name: str, sql: str, tmp: Path) -> list[str]:
         os.killpg(cf.pid, signal.SIGTERM)
         py.wait(10)
         cf.wait(10)
+    # Score sheet files left in storage: the Python uploads folder vs the Worker's local R2.
+    py_files = len([f for f in (tmp / name / "uploads").glob("*") if f.is_file()]) if (tmp / name / "uploads").exists() else 0
+    cf_files = len([f for f in persist.rglob("*") if f.is_file() and "r2" in f.parts and "blobs" in f.parts])
+    if py_files != cf_files:
+        problems.append(f"score sheet files left: Python {py_files}, Worker {cf_files}")
     # The stored rows themselves, clock columns aside, must match too.
     conn = sqlite3.connect(py_db)
     conn.row_factory = sqlite3.Row

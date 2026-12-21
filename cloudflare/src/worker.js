@@ -5,14 +5,17 @@
 // app/ is the reference: when it changes upstream, port the change here (see README.md).
 //
 // Stage 2: reads and saves (src/writes.js). Stage 3, in progress: competition import
-// (src/importer.js) and exports (src/exports.js). Score sheets, backups and the calendar
-// feed still get a clear "not available yet" message.
+// (src/importer.js), exports (src/exports.js) and score sheets in R2 (src/sheets.js).
+// The ZIP backup, restore and the calendar feed still get a clear "not available yet"
+// message.
 
 import { APP_VERSION, PLATFORM } from "./version.js";
 import { loadFullState, settingsFrom } from "./state.js";
 import { renderGuide } from "./guide.js";
 import { handleWrite, writePathMatches } from "./writes.js";
 import { exportCsv, exportJson } from "./exports.js";
+import { deleteScoreSheet, getScoreSheet, uploadScoreSheets } from "./sheets.js";
+import { HttpError } from "./writes.js";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -22,20 +25,41 @@ const json = (data, status = 200) =>
 
 const detail = (status, message) => json({ detail: message }, status);
 
-const NOT_YET_FILES =
-  "Score sheets, exports, backups and the calendar feed aren't available on the Cloudflare version yet.";
+const NOT_YET_FILES = "Backups and the calendar feed aren't available on the Cloudflare version yet.";
 
 // GET requests that need files, ZIPs or the calendar: stage 3.
-const LATER_GETS = [/^\/api\/score-sheets\/\d+$/, /^\/api\/backup$/, /^\/api\/calendar\.ics$/];
+const LATER_GETS = [/^\/api\/backup$/, /^\/api\/calendar\.ics$/];
 // Saves that need file storage or fetching other sites: stage 3.
 const LATER_WRITES = [
-  ["POST", /^\/api\/entries\/\d+\/score-sheets$/],
-  ["DELETE", /^\/api\/score-sheets\/\d+$/],
   ["POST", /^\/api\/restore$/],
 ];
 const READ_PATHS = ["/api/export/json", "/api/export/csv", "/api/health", "/api/dashboard", "/api/competitions", "/api/entries", "/api/beers", "/api/metrics", "/api/profile"];
 
+// Score sheets: files in R2 (src/sheets.js). Returns null for other paths.
+async function handleSheets(request, env, path) {
+  const sheet = path.match(/^\/api\/score-sheets\/(\d+)$/);
+  const upload = path.match(/^\/api\/entries\/(\d+)\/score-sheets$/);
+  if (!sheet && !upload) return null;
+  try {
+    if (sheet && (request.method === "GET" || request.method === "HEAD")) {
+      const download = ["1", "true", "yes", "on", "t", "y"].includes((new URL(request.url).searchParams.get("download") || "").toLowerCase());
+      return await getScoreSheet(env, Number(sheet[1]), download);
+    }
+    if (sheet && request.method === "DELETE") return json(await deleteScoreSheet(env, Number(sheet[1])));
+    if (upload && request.method === "POST") {
+      const result = await uploadScoreSheets(request, env, Number(upload[1]));
+      return result.validation ? json({ detail: result.validation }, 422) : json(result.created, 201);
+    }
+    return detail(405, "Method Not Allowed");
+  } catch (err) {
+    if (err instanceof HttpError) return detail(err.status, err.detail);
+    throw err;
+  }
+}
+
 async function handleApi(request, env, path) {
+  const sheets = await handleSheets(request, env, path);
+  if (sheets) return sheets;
   const method = request.method;
   if (method === "GET" || method === "HEAD") {
     if (path === "/api/health") {

@@ -21,7 +21,8 @@ It adds to Nic's app without changing it:
 | 1 | Every tab, Help, Results | Done |
 | 2 | Adding, editing and deleting competitions, beers, entries, judge scores, profile | Done |
 | 3 | Comp import (BCOE&M pages, Beer Awards Platform, other sites), JSON and CSV exports | Done |
-| 3 | Score sheet uploads (R2), ZIP backup (restore stays off) | Next |
+| 3 | Score sheet uploads, viewing and deleting (files in R2) | Done |
+| 3 | ZIP backup (restore stays off) | Next |
 | 4 | Cloudflare Access login, your own address, your history loaded from Google Sheets | |
 
 ## One-time setup (Cloudflare dashboard, about 10 minutes)
@@ -42,7 +43,9 @@ It adds to Nic's app without changing it:
      database; remove it before loading your real data)
 
    Save and deploy. Each push to the branch deploys again on its own.
-4. **Lock it to you.** In the Worker's **Settings → Domains & Routes**, turn on
+4. **Make the score sheet storage.** Go to **R2 Object Storage → Create bucket**, name it
+   `homebrew-tracker-sheets`, and create it (the Worker finds it by that name).
+5. **Lock it to you.** In the Worker's **Settings → Domains & Routes**, turn on
    **Cloudflare Access** for the `workers.dev` address (or set up Zero Trust → Access →
    Applications), and allow only your email address. Without this, anyone with the link
    could see the app.
@@ -77,6 +80,7 @@ npm test             # parity test: Worker vs Python app (needs pip install -r r
    | `app/guide.py` | `src/guide.js` |
    | `app/importer.py` | `src/importer.js` (checked by `tests/importer_parity.py`) |
    | `app/main.py` `export_json` / `export_csv` | `src/exports.js` |
+   | `app/main.py` score sheet routes, `validate_and_detect_upload` | `src/sheets.js` |
 
 4. Run `npm test`. It loads the same data into both versions, sends both the same set of
    saves (good and bad ones), and fails on any difference in answers or stored rows,

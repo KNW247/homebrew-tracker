@@ -244,6 +244,14 @@ async function findIn(env, listName, id, what) {
   return item;
 }
 
+// _unlink_stored_files: called after the rows are deleted, so a failure here only leaves a
+// stray file in R2, never a row without its file.
+export async function removeStoredFiles(env, names) {
+  const keys = names.filter(Boolean);
+  if (!keys.length || !env.SHEETS) return;
+  for (let i = 0; i < keys.length; i += 1000) await env.SHEETS.delete(keys.slice(i, i + 1000));
+}
+
 async function scoreSheetFilesFor(db, sql, ...args) {
   const { results } = await db.prepare(sql).bind(...args).all();
   return results.map((r) => r.stored_filename);
@@ -356,7 +364,7 @@ on("PUT", `/api/competitions/${ID}/archive`, async ({ db, env, body, id }) => {
   return findIn(env, "competitions", id, "Competition");
 });
 
-on("DELETE", `/api/competitions/${ID}`, async ({ db, id }) => {
+on("DELETE", `/api/competitions/${ID}`, async ({ db, env, id }) => {
   const files = await scoreSheetFilesFor(
     db,
     "SELECT s.stored_filename FROM score_sheets s JOIN entries e ON e.id = s.entry_id WHERE e.competition_id = ?",
@@ -364,6 +372,7 @@ on("DELETE", `/api/competitions/${ID}`, async ({ db, id }) => {
   );
   const res = await db.prepare("DELETE FROM competitions WHERE id = ?").bind(id).run();
   if (!res.meta.changes) throw notFound("Competition");
+  await removeStoredFiles(env, files);
   return { deleted: true, removed_files: files.length };
 });
 
@@ -389,7 +398,7 @@ on("POST", `/api/competitions/${ID}/entries`, async ({ db, body, id }) => {
   return { added_entry_ids: entryIndexes.map((i) => results[i].meta.last_row_id), skipped: unique.length - toAdd.length };
 }, 201);
 
-on("DELETE", `/api/competitions/${ID}/entries`, async ({ db, id }) => {
+on("DELETE", `/api/competitions/${ID}/entries`, async ({ db, env, id }) => {
   if (!(await fetchCompetition(db, id))) throw notFound("Competition");
   const files = await scoreSheetFilesFor(
     db,
@@ -400,6 +409,7 @@ on("DELETE", `/api/competitions/${ID}/entries`, async ({ db, id }) => {
     db.prepare("SELECT COUNT(*) AS n FROM entries WHERE competition_id = ?").bind(id),
     db.prepare("DELETE FROM entries WHERE competition_id = ?").bind(id),
   ]);
+  await removeStoredFiles(env, files);
   return { removed_entries: count.results[0].n, removed_files: files.length };
 });
 
@@ -445,7 +455,7 @@ on("PUT", `/api/beers/${ID}/archive`, async ({ db, env, body, id }) => {
   return findIn(env, "beers", id, "Beer");
 });
 
-on("DELETE", "/api/beers", async ({ db }) => {
+on("DELETE", "/api/beers", async ({ db, env }) => {
   const files = await scoreSheetFilesFor(db, "SELECT stored_filename FROM score_sheets");
   // D1's change count includes rows removed by ON DELETE CASCADE, so count the rows first.
   const [entries, beers] = await db.batch([
@@ -454,10 +464,11 @@ on("DELETE", "/api/beers", async ({ db }) => {
     db.prepare("DELETE FROM entries"),
     db.prepare("DELETE FROM beers"),
   ]);
+  await removeStoredFiles(env, files);
   return { deleted_beers: beers.results[0].n, removed_entries: entries.results[0].n, removed_files: files.length };
 });
 
-on("DELETE", `/api/beers/${ID}`, async ({ db, id, url }) => {
+on("DELETE", `/api/beers/${ID}`, async ({ db, env, id, url }) => {
   const force = queryBool(url, "force");
   if (!(await fetchBeer(db, id))) throw notFound("Beer");
   const { n } = await first(db, "SELECT COUNT(*) AS n FROM entries WHERE beer_id = ?", id);
@@ -470,6 +481,7 @@ on("DELETE", `/api/beers/${ID}`, async ({ db, id, url }) => {
     id,
   );
   await db.batch([db.prepare("DELETE FROM entries WHERE beer_id = ?").bind(id), db.prepare("DELETE FROM beers WHERE id = ?").bind(id)]);
+  await removeStoredFiles(env, files);
   return { deleted: true, removed_entries: n, removed_files: files.length };
 });
 
@@ -527,10 +539,11 @@ on("PUT", `/api/entries/${ID}`, async ({ db, env, body, id }) => {
   return findIn(env, "entries", id, "Entry");
 });
 
-on("DELETE", `/api/entries/${ID}`, async ({ db, id }) => {
+on("DELETE", `/api/entries/${ID}`, async ({ db, env, id }) => {
   const files = await scoreSheetFilesFor(db, "SELECT stored_filename FROM score_sheets WHERE entry_id = ?", id);
   const res = await db.prepare("DELETE FROM entries WHERE id = ?").bind(id).run();
   if (!res.meta.changes) throw notFound("Entry");
+  await removeStoredFiles(env, files);
   return { deleted: true, removed_files: files.length };
 });
 
