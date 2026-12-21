@@ -1572,7 +1572,22 @@
               <th>Best of Show</th><th title="Every place counted, HM and Best of Show included">Wins</th>
               <th title="Share of judged entries that placed (HM included)">Placing rate</th><th>Avg</th><th>Best</th>${extraHead}</tr></thead>
             <tbody>
-              ${keys.map((k) => line(label(k, groups.get(k)), tallyResults(groups.get(k)))).join("")}
+              ${keys
+                .map((k) => {
+                  const rowsK = groups.get(k);
+                  let html = line(label(k, rowsK), tallyResults(rowsK));
+                  if (opts.subKeyFn) {
+                    const subs = groupResults(rowsK, opts.subKeyFn);
+                    if (subs.size > 1) {
+                      html += [...subs.keys()]
+                        .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }))
+                        .map((sk) => line(`<span class="tally-sub">${escapeHtml(sk)}</span>`, tallyResults(subs.get(sk))).replace("<tr>", '<tr class="tally-sub-row">'))
+                        .join("");
+                    }
+                  }
+                  return html;
+                })
+                .join("")}
               ${opts.total && keys.length > 1 ? line("All", tallyResults(rows), true) : ""}
             </tbody>
           </table>
@@ -1692,7 +1707,7 @@
           state: () => renderTallyTable("Results by state", results, stateOf, "State", { label: (k) => escapeHtml(k), total: true, limit }),
           beer: () => renderTallyTable("Results by beer", results, (r) => r.beer_name || "No name", "Beer", { label: (k) => escapeHtml(k), note: "(all batches of a beer together)", limit }),
           style: () => renderTallyTable("Results by style", results, styleName, "Style", { label: (k) => escapeHtml(k), limit }),
-          category: () => renderTallyTable("Results by category", results, (r) => styleCategory(r.bjcp_style) || "None", "Category", { label: catLabel, note: "(BJCP category, all its styles together)", limit }),
+          category: () => renderTallyTable("Results by category", results, (r) => styleCategory(r.bjcp_style) || "None", "Category", { label: catLabel, note: "(BJCP category, with each style under it)", limit, subKeyFn: styleName }),
           batches: () => {
             const groups = m.batch_groups.slice(0, limit);
             const more = groups.length < m.batch_groups.length ? `<p class="muted-small">Showing ${groups.length} of ${m.batch_groups.length} beers with more than one batch.</p>` : "";
