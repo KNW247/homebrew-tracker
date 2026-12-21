@@ -1604,16 +1604,41 @@
       </section>`;
   }
 
-  function renderBreakdowns(results) {
+  // One panel for the breakdowns, with a dropdown choosing which one shows. The choice is
+  // remembered in this browser.
+  const BREAKDOWN_KEY = "hb_results_breakdown";
+  const BREAKDOWNS = [
+    ["competition", "Competition"],
+    ["year", "Year"],
+    ["state", "State"],
+    ["style-year", "Style by year"],
+  ];
+  let resultsBreakdown = loadStored(BREAKDOWN_KEY, "competition");
+
+  function renderBreakdownPanel(results) {
     if (!results.length) return "";
+    if (!BREAKDOWNS.some(([key]) => key === resultsBreakdown)) resultsBreakdown = "competition";
     const compState = new Map(state.competitions.map((c) => [c.id, (c.location || "").trim()]));
     const stateOf = (r) => compState.get(r.competition_id) || "No state";
+    const body = {
+      competition: () => renderByCompetition(results),
+      year: () => renderTallyTable("Results by year", results, resultYear, "Year", (keys) => keys.sort().reverse()),
+      state: () =>
+        renderTallyTable("Results by state", results, stateOf, "State", (keys, groups) =>
+          keys.sort((a, b) => tallyResults(groups.get(b)).wins - tallyResults(groups.get(a)).wins || a.localeCompare(b))
+        ),
+      "style-year": () => renderStyleByYear(results),
+    }[resultsBreakdown]();
     return `
-      ${renderTallyTable("Results by year", results, resultYear, "Year", (keys) => keys.sort().reverse())}
-      ${renderTallyTable("Results by state", results, stateOf, "State", (keys, groups) =>
-        keys.sort((a, b) => tallyResults(groups.get(b)).wins - tallyResults(groups.get(a)).wins || a.localeCompare(b))
-      )}
-      ${renderStyleByYear(results)}`;
+      <div class="breakdown-panel">
+        <label class="breakdown-picker">
+          <span>Show results by</span>
+          <select class="input" data-action="results-breakdown" aria-label="Show results by">
+            ${BREAKDOWNS.map(([key, label]) => `<option value="${key}"${key === resultsBreakdown ? " selected" : ""}>${label}</option>`).join("")}
+          </select>
+        </label>
+        ${body}
+      </div>`;
   }
 
   function renderResultsView() {
@@ -1657,8 +1682,7 @@
           ${renderStyleAverages(m.by_style)}
           ${renderSectionAverages(m.section_averages)}
         </div>
-        ${renderByCompetition(results)}
-        ${renderBreakdowns(results)}
+        ${renderBreakdownPanel(results)}
         ${renderBatchGroups(m.batch_groups)}
         <section class="results-panel">
           <h3>All results <span class="muted-small">(${results.length})</span></h3>
@@ -2875,6 +2899,13 @@
 
     els.filterSearch.addEventListener("input", (e) => {
       state.filters.search = e.target.value.trim();
+      renderAll();
+    });
+    els.mainContent.addEventListener("change", (e) => {
+      const select = e.target.closest('select[data-action="results-breakdown"]');
+      if (!select) return;
+      resultsBreakdown = select.value;
+      saveStored(BREAKDOWN_KEY, resultsBreakdown);
       renderAll();
     });
     els.filterCompStatus.addEventListener("change", (e) => {
