@@ -1536,6 +1536,42 @@
   };
   const styleName = (r) => (r.bjcp_style || "").trim() || "No style";
 
+  // BJCP 2021 beer categories 1-34, for the "medal in every beer category" goal.
+  const BEER_CATEGORIES = [
+    "American Standard Beer", "International Lager", "Czech Lager", "Pale Malty European Lager",
+    "Pale Bitter European Beer", "Amber Malty European Lager", "Amber Bitter European Beer",
+    "Dark European Lager", "Strong European Beer", "German Wheat Beer", "British Bitter",
+    "Pale Commonwealth Beer", "Brown British Beer", "Scottish Ale", "Irish Beer", "Dark British Beer",
+    "Strong British Ale", "Pale American Ale", "Amber and Brown American Beer", "American Porter and Stout",
+    "IPA", "Strong American Ale", "European Sour Ale", "Belgian Ale", "Strong Belgian Ale",
+    "Monastic Ale", "Historical Beer", "American Wild Ale", "Fruit Beer", "Spiced Beer",
+    "Alternative Fermentables Beer", "Smoked Beer", "Wood Beer", "Specialty Beer",
+  ];
+
+  // Beer categories 1-34 with a 1st, 2nd or 3rd (or Best of Show), across all years and filters.
+  function renderBeerCategoryGoal(allResults) {
+    const entered = new Map();
+    const medaled = new Set();
+    for (const r of allResults) {
+      const c = styleCategory(r.bjcp_style);
+      if (!/^\d+$/.test(c)) continue;
+      entered.set(c, (entered.get(c) || 0) + 1);
+      const { cat, bos } = entryPlaces(r);
+      if (["1st", "2nd", "3rd"].includes(cat) || bos !== "None") medaled.add(c);
+    }
+    const missing = BEER_CATEGORIES.map((name, i) => ({ code: String(i + 1), name })).filter((c) => !medaled.has(c.code));
+    const done = BEER_CATEGORIES.length - missing.length;
+    return `<section class="results-panel">
+        <h3>Medal in every beer category: ${done} of ${BEER_CATEGORIES.length} <span class="muted-small">(a 1st, 2nd or 3rd in BJCP categories 1–34, all years)</span></h3>
+        ${missing.length
+          ? `<p>Still to medal in:</p><div class="mhp-near">${missing.map((c) => {
+              const n = entered.get(c.code) || 0;
+              return `<span class="mhp-near-chip">${escapeHtml(c.code)} ${escapeHtml(c.name)} <span class="muted-small">${n ? `entered ${n}` : "never entered"}</span></span>`;
+            }).join("")}</div>`
+          : `<p>Done: a medal in all ${BEER_CATEGORIES.length} beer categories.</p>`}
+      </section>`;
+  }
+
   // Wins counted one by one: every category place (HM included) and every Best of Show
   // place is a win, so a 1st that also took BOS is two wins. "Placed" is an entry with
   // at least one win.
@@ -1838,6 +1874,7 @@
             .join("")}
         </section>
         <p class="muted-small">Medals count every place, HM and Best of Show included: a 1st that also took Best of Show is two medals.</p>
+        ${renderBeerCategoryGoal(m.results)}
         ${renderTallyTable("Year by year", results, resultYear, "Year", { sort: (a, b) => b.localeCompare(a), styleCols: true, total: !resultsYear, label: (k) => escapeHtml(k) })}
         ${renderDigDeeper(results, m)}
         ${renderSectionAverages(m.section_averages)}
