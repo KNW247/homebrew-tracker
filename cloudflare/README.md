@@ -90,9 +90,10 @@ npm test             # parity test: Worker vs Python app (needs pip install -r r
 ## Tools only on the Cloudflare version
 
 - **Nightly backup**: every night at about 2 a.m. Pacific the Worker saves the JSON export to
-  the score sheet bucket under `backups/` (one file per day) and keeps the newest 30. With the
-  score sheet files already in the same bucket, that covers everything. Set by `triggers` in
-  wrangler.jsonc; the code is src/backup.js.
+  the score sheet bucket: `backups/daily/` keeps the newest 30 days, and `backups/weekly/`
+  (Sundays) keeps the newest 52 weeks, about a year. With the score sheet files already in the
+  same bucket, that covers everything. Set by `triggers` in wrangler.jsonc; the code is
+  src/backup.js.
 - **/tools/score-sheets**: attach a whole folder of score sheets at once. Each subfolder is
   matched to a competition (by its name or initials, or picked by hand), then each file to an
   entry: first by the file name recorded in the entry's notes ("Score sheet file: …"), then

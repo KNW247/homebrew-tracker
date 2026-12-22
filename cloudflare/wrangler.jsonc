@@ -43,7 +43,7 @@
 
   // Score sheet files (PDF, PNG, JPG). Create the bucket once in the dashboard:
   // R2 Object Storage -> Create bucket -> homebrew-tracker-sheets (README.md).
-  // Nightly backup: the JSON export saved to the bucket under backups/, newest 30 kept
+  // Nightly backup: the JSON export saved to the bucket, 30 dailies and 52 weeklies kept
   // (src/backup.js). 10:17 UTC is about 2 a.m. Pacific.
   "triggers": { "crons": ["17 10 * * *"] },
 
