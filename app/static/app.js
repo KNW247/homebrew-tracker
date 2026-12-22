@@ -1962,11 +1962,18 @@
     // Best tracker score per subcategory code ("34B"), to set beside the MHP's own number.
     // Scored tracker entries with their style code ("21B", "21B2", "M4A") and style name.
     const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    // The MHP counts each sheet's top single-judge score, so that is what's compared here:
+    // the highest judge total on the entry, or its final score when no judge totals are kept.
+    const entriesById = new Map(state.entries.map((e) => [Number(e.id), e]));
     const scored = [];
     for (const r of (state.metrics && state.metrics.results) || []) {
       const m = /^\s*([A-Za-z]?\d+[A-Za-z]\d?)\b\s*(.*)$/.exec(r.bjcp_style || "");
-      if (!m || r.score === null || r.score === undefined || r.score === "") continue;
-      scored.push({ r, code: m[1].toUpperCase(), name: norm(m[2]) });
+      if (!m) continue;
+      const entry = entriesById.get(Number(r.entry_id));
+      const judgeTops = ((entry && entry.judge_scores) || []).map((j) => j.total).filter((v) => v !== null && v !== undefined);
+      const top = judgeTops.length ? Math.max(...judgeTops.map(Number)) : (r.score === null || r.score === undefined || r.score === "" ? null : Number(r.score));
+      if (top === null) continue;
+      scored.push({ r: { ...r, top, fromJudges: judgeTops.length > 0 }, code: m[1].toUpperCase(), name: norm(m[2]) });
     }
     // Best tracker entry for an MHP subcategory. Matches on the code; a numbered sub-style
     // ("21B2 Specialty IPA - Black") also matches its base code when the name agrees
@@ -1985,7 +1992,7 @@
         if (sub && x.code === sub[1]) return lastWord && x.name.split(" ").includes(lastWord);
         return false;
       });
-      hits.sort((a, b) => Number(b.r.score) - Number(a.r.score));
+      hits.sort((a, b) => b.r.top - a.r.top);
       return hits.length ? hits[0].r : undefined;
     };
     // Category number from its subcategory codes: "34B" -> "34", "M1A" -> "M1", "X5" -> "X".
@@ -1999,16 +2006,18 @@
       const sheets = (entry && entry.score_sheets) || [];
       return sheets.map((sh, i) => ` <button type="button" class="link-btn mhp-sheet-link" data-action="preview-sheet" data-sheet-id="${sh.id}" title="${escapeHtml(sh.original_filename)}">📄 Sheet${sheets.length > 1 ? ` ${i + 1}` : ""}</button>`).join("");
     };
+    // Top judge score, with the final score beside it when they differ.
+    const trackerScore = (t) => `${fmtScore(t.top)}${t.fromJudges && t.score !== null && t.score !== undefined && Number(t.score) !== t.top ? ` <span class="muted-small">(final ${fmtScore(t.score)})</span>` : ""}`;
     const styleRow = (st, cat, showCat) => {
       const t = trackerFor(st);
-      const diff = t ? !Number(st.score) && Number(t.score) > 0 : false;
+      const diff = t ? !Number(st.score) && t.top > 0 : false;
       const search = [st.code, st.style, cat, t ? t.beer_name : "", t ? t.competition_name : ""].join(" ").toLowerCase();
       const html = `<tr class="mhp-style-row${diff ? " mhp-diff" : ""}" data-search="${escapeHtml(search)}">
         <td class="${showCat ? "" : "mhp-sub"}"><strong>${escapeHtml(st.code)}</strong> ${escapeHtml(st.style)}${showCat ? ` <span class="muted-small">${escapeHtml(cat)}</span>` : ""}</td>
         <td class="num"><span class="mhp-chip ${scoreClass(st.score)}">${st.score || "–"}</span></td>
-        <td>${t ? `${fmtScore(t.score)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>${sheetLinks(t)}` : '<span class="muted-small">–</span>'}</td>
+        <td>${t ? `${trackerScore(t)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>${sheetLinks(t)}` : '<span class="muted-small">–</span>'}</td>
       </tr>`;
-      return { st, t, diff, html, mhp: Number(st.score) || 0, tracker: t ? Number(t.score) || 0 : 0 };
+      return { st, t, diff, html, mhp: Number(st.score) || 0, tracker: t ? t.top : 0 };
     };
     const byCat = new Map();
     for (const st of d.styles || []) {
@@ -2061,7 +2070,7 @@
           <ul class="mhp-stars">${d.star_details.map((s) => `<li><strong>${escapeHtml(s.type)}</strong> · ${escapeHtml(s.for)}${s.details ? `<div class="muted-small">${escapeHtml(s.details)}</div>` : ""}</li>`).join("")}</ul></section>` : ""}
 
         <details class="results-panel mhp-styles"${mhpStylesOpen ? " open" : ""}><summary><h3>Best score in every subcategory</h3></summary>
-          <p class="muted-small">MHP best is the score the MHP has on file from the sheets you submitted. Tracker best is your highest final score in this app for the same subcategory. <span class="mhp-diff-key">Highlighted</span>: scored in the tracker, but nothing on file with the MHP yet.</p>
+          <p class="muted-small">MHP best is the score the MHP has on file from the sheets you submitted. Tracker best is your highest single-judge score in this app for the same subcategory (the final score where no judge scores are kept), the way the MHP counts it. <span class="mhp-diff-key">Highlighted</span>: scored in the tracker, but nothing on file with the MHP yet.</p>
           <div class="mhp-style-controls">
             <input class="input mhp-style-filter" type="search" placeholder="Search a style, code or beer (e.g. 34B, Pilz)" aria-label="Search subcategories" />
             <label class="breakdown-picker"><span>Sort</span>
@@ -2080,7 +2089,7 @@
               : [...byCat.entries()].map(([cat, list]) => {
               const rows = list.map((st) => styleRow(st, cat, false));
               const mhpTop = Math.max(0, ...rows.map((r) => r.mhp));
-              const tTop = rows.map((r) => r.t).filter(Boolean).sort((a, b) => Number(b.score) - Number(a.score))[0];
+              const tTop = rows.map((r) => r.t).filter(Boolean).sort((a, b) => b.top - a.top)[0];
               const missing = rows.filter((r) => r.diff).length;
               const open = mhpOpenCats.has(cat);
               const num = catNumber(list);
@@ -2088,7 +2097,7 @@
                 <tr class="mhp-cat-row" tabindex="0" role="button" aria-expanded="${open}">
                   <td><span class="mhp-caret">▸</span> <strong>${num ? `${escapeHtml(num)} · ` : ""}${escapeHtml(cat)}</strong> <span class="muted-small">${list.length} subcategor${list.length === 1 ? "y" : "ies"}${missing ? ` · ${missing} not on file with MHP` : ""}</span></td>
                   <td class="num"><span class="mhp-chip ${scoreClass(mhpTop)}">${mhpTop || "–"}</span></td>
-                  <td>${tTop ? `${fmtScore(tTop.score)} · ${escapeHtml(tTop.beer_name || "No name")}` : '<span class="muted-small">–</span>'}</td>
+                  <td>${tTop ? `${trackerScore(tTop)} · ${escapeHtml(tTop.beer_name || "No name")}` : '<span class="muted-small">–</span>'}</td>
                 </tr>
                 ${rows.map((r) => r.html).join("")}
               </tbody>`;
@@ -2519,7 +2528,7 @@
         }
         sel.value = value;
       }
-      state.editingJudges = (entry.judge_scores || []).map((j) => ({ ...j }));
+      state.editingJudges = withBlankJudges((entry.judge_scores || []).map((j) => ({ ...j })));
       els.entryBatchNotes.value = entry.batch_notes || "";
       els.entryJudgeNotes.value = entry.judge_notes || "";
       state.editingEntrySheets = [...(entry.score_sheets || [])];
@@ -2534,7 +2543,7 @@
         sel.querySelectorAll("option[data-legacy]").forEach((o) => o.remove());
         sel.value = "None";
       }
-      state.editingJudges = [];
+      state.editingJudges = withBlankJudges([]);
       state.editingEntrySheets = [];
     }
     fillEntryBeerFields();
@@ -2543,9 +2552,20 @@
     openModal(els.entryModal);
   }
 
+  // A judge's total: the sum of the sections entered, or, with no sections, the total typed
+  // in on its own (most sheets are kept as one number per judge).
+  function judgeHasSections(j) {
+    return SECTIONS.some((sec) => j[sec.key] !== null && j[sec.key] !== undefined && j[sec.key] !== "");
+  }
   function judgeTotal(j) {
     const vals = SECTIONS.map((sec) => j[sec.key]).filter((v) => v !== null && v !== undefined && v !== "");
-    return vals.length ? vals.reduce((a, v) => a + Number(v), 0) : null;
+    if (vals.length) return vals.reduce((a, v) => a + Number(v), 0);
+    return j.total === null || j.total === undefined || j.total === "" ? null : Number(j.total);
+  }
+  // The entry form starts with two judge rows (the usual count); + Judge sheet adds more.
+  function withBlankJudges(list) {
+    while (list.length < 2) list.push({ judge_name: "" });
+    return list;
   }
 
   function renderJudgeRows() {
@@ -2560,12 +2580,13 @@
             (sec) => `<td><input class="input input-sm" type="number" min="0" max="${sec.max}" step="0.5" data-judge-field="${sec.key}"
               value="${j[sec.key] ?? ""}" aria-label="${sec.label} out of ${sec.max}" /></td>`
           ).join("")}
-          <td class="judge-total">${judgeTotal(j) ?? "—"}</td>
+          <td class="judge-total"><input class="input input-sm" type="number" min="0" max="50" step="0.5" data-judge-field="total"
+              value="${judgeHasSections(j) ? judgeTotal(j) : (j.total ?? "")}"${judgeHasSections(j) ? " disabled title=\"Worked out from the sections\"" : ""} aria-label="Total out of 50" placeholder="/50" /></td>
           <td><button class="btn btn-ghost btn-sm" type="button" data-judge-remove="${i}" title="Remove this sheet">×</button></td>
         </tr>`
           )
           .join("")
-      : `<tr><td colspan="8" class="muted-small">No judge sheets yet. Add one per judge to track aroma, appearance, flavor, mouthfeel and overall.</td></tr>`;
+      : `<tr><td colspan="8" class="muted-small">No judge sheets yet. Add one per judge: a total, or aroma, appearance, flavor, mouthfeel and overall.</td></tr>`;
     updateJudgeAvg();
   }
 
@@ -3330,8 +3351,13 @@
       const j = state.editingJudges[Number(row.getAttribute("data-judge-index"))];
       if (!j) return;
       j[input.getAttribute("data-judge-field")] = input.value;
-      const total = judgeTotal(j);
-      row.querySelector(".judge-total").textContent = total === null ? "—" : String(total);
+      if (input.getAttribute("data-judge-field") !== "total") {
+        const box = row.querySelector('[data-judge-field="total"]');
+        const fromSections = judgeHasSections(j);
+        box.disabled = fromSections;
+        box.title = fromSections ? "Worked out from the sections" : "";
+        box.value = fromSections ? String(judgeTotal(j)) : (j.total ?? "");
+      }
       updateJudgeAvg();
     });
     els.judgeRows.addEventListener("click", (e) => {
@@ -3579,6 +3605,8 @@
           .map((j) => ({
             judge_name: j.judge_name || "",
             ...Object.fromEntries(SECTIONS.map((sec) => [sec.key, numOrNull(j[sec.key])])),
+            // Sent only for a sheet kept without sections; with sections they decide the total.
+            total: judgeHasSections(j) ? null : numOrNull(j.total),
           })),
       };
       try {

@@ -1177,6 +1177,8 @@ body {
 .judge-table td:first-child { width: 100%; }
 .judge-table td:first-child .input-sm { min-width: 110px; }
 .judge-total { font-weight: 700; text-align: center; }
+.judge-total input { width: 72px; font-weight: 700; text-align: center; }
+.judge-total input:disabled { opacity: 1; background: transparent; border-color: transparent; }
 
 .copy-field { display: flex; gap: 6px; align-items: flex-start; }
 .copy-field .input { flex: 1; }
