@@ -1531,7 +1531,8 @@ tr.is-archived td:last-child { opacity: 1; }
 .field-link:hover { text-decoration: underline; }
 
 /* MHP: best score per subcategory, MHP's number beside the tracker's. */
-.mhp-style-filter { width: 100%; max-width: 460px; margin: 4px 0 10px; }
+.mhp-style-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 10px; }
+.mhp-style-filter { flex: 1 1 260px; max-width: 460px; }
 .mhp-style-table td, .mhp-style-table th { padding: 6px 10px; }
 .mhp-style-table .num { text-align: center; width: 90px; }
 .mhp-diff td, .mhp-diff-key { background: var(--warn-soft); }

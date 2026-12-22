@@ -1900,6 +1900,7 @@
 
   let mhpStylesOpen = false;
   const mhpOpenCats = new Set();
+  let mhpStylesSort = loadStored("hb_mhp_sort", "category");
   async function loadMhp(refresh = false) {
     state.mhpLoading = true;
     try {
@@ -1974,6 +1975,22 @@
       const word = String(st.style || "").toLowerCase().split(/\s+/)[0];
       return word && (t.bjcp_style || "").toLowerCase().includes(word) ? t : undefined;
     };
+    // Category number from its subcategory codes: "34B" -> "34", "M1A" -> "M1", "X5" -> "X".
+    const catNumber = (list) => {
+      const m = /^([A-Za-z]?\d+|X)/i.exec(String((list[0] || {}).code || ""));
+      return m ? m[1].toUpperCase() : "";
+    };
+    const styleRow = (st, cat, showCat) => {
+      const t = trackerFor(st);
+      const diff = t ? !Number(st.score) && Number(t.score) > 0 : false;
+      const search = [st.code, st.style, cat, t ? t.beer_name : "", t ? t.competition_name : ""].join(" ").toLowerCase();
+      const html = `<tr class="mhp-style-row${diff ? " mhp-diff" : ""}" data-search="${escapeHtml(search)}">
+        <td class="${showCat ? "" : "mhp-sub"}"><strong>${escapeHtml(st.code)}</strong> ${escapeHtml(st.style)}${showCat ? ` <span class="muted-small">${escapeHtml(cat)}</span>` : ""}</td>
+        <td class="num"><span class="mhp-chip ${scoreClass(st.score)}">${st.score || "–"}</span></td>
+        <td>${t ? `${fmtScore(t.score)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>` : '<span class="muted-small">–</span>'}</td>
+      </tr>`;
+      return { st, t, diff, html, mhp: Number(st.score) || 0, tracker: t ? Number(t.score) || 0 : 0 };
+    };
     const byCat = new Map();
     for (const st of d.styles || []) {
       if (!byCat.has(st.category)) byCat.set(st.category, []);
@@ -2026,31 +2043,35 @@
 
         <details class="results-panel mhp-styles"${mhpStylesOpen ? " open" : ""}><summary><h3>Best score in every subcategory</h3></summary>
           <p class="muted-small">MHP best is the score the MHP has on file from the sheets you submitted. Tracker best is your highest final score in this app for the same subcategory. <span class="mhp-diff-key">Highlighted</span>: scored in the tracker, but nothing on file with the MHP yet.</p>
-          <input class="input mhp-style-filter" type="search" placeholder="Search a style, code or beer (e.g. 34B, pils, WC Pilz)" aria-label="Search subcategories" />
+          <div class="mhp-style-controls">
+            <input class="input mhp-style-filter" type="search" placeholder="Search a style, code or beer (e.g. 34B, Pilz)" aria-label="Search subcategories" />
+            <label class="breakdown-picker"><span>Sort</span>
+              <select class="input mhp-style-sort" aria-label="Sort subcategories">
+                <option value="category"${mhpStylesSort === "category" ? " selected" : ""}>By category</option>
+                <option value="score"${mhpStylesSort === "score" ? " selected" : ""}>By high score</option>
+              </select></label>
+          </div>
           <div class="entries-table-wrap"><table class="entries-table mhp-style-table">
             <thead><tr><th>Category / subcategory</th><th class="num">MHP best</th><th>Tracker best</th></tr></thead>
-            ${[...byCat.entries()].map(([cat, list]) => {
-              const rows = list.map((st) => {
-                const t = trackerFor(st);
-                const diff = t ? !Number(st.score) && Number(t.score) > 0 : false;
-                const search = [st.code, st.style, cat, t ? t.beer_name : "", t ? t.competition_name : ""].join(" ").toLowerCase();
-                return { st, t, diff, search };
-              });
-              const mhpTop = Math.max(0, ...list.map((st) => Number(st.score) || 0));
+            ${mhpStylesSort === "score"
+              ? `<tbody class="mhp-cat open" data-cat="">${[...byCat.entries()]
+                  .flatMap(([cat, list]) => list.map((st) => styleRow(st, cat, true)))
+                  .sort((a, b) => b.mhp - a.mhp || b.tracker - a.tracker || a.st.code.localeCompare(b.st.code, undefined, { numeric: true }))
+                  .map((r) => r.html).join("")}</tbody>`
+              : [...byCat.entries()].map(([cat, list]) => {
+              const rows = list.map((st) => styleRow(st, cat, false));
+              const mhpTop = Math.max(0, ...rows.map((r) => r.mhp));
               const tTop = rows.map((r) => r.t).filter(Boolean).sort((a, b) => Number(b.score) - Number(a.score))[0];
               const missing = rows.filter((r) => r.diff).length;
               const open = mhpOpenCats.has(cat);
-              return `<tbody class="mhp-cat${open ? " open" : ""}" data-cat="${escapeHtml(cat)}">
+              const num = catNumber(list);
+              return `<tbody class="mhp-cat${open ? " open" : ""}" data-cat="${escapeHtml(`${num} ${cat}`)}">
                 <tr class="mhp-cat-row" tabindex="0" role="button" aria-expanded="${open}">
-                  <td><span class="mhp-caret">▸</span> <strong>${escapeHtml(cat)}</strong> <span class="muted-small">${list.length} subcategor${list.length === 1 ? "y" : "ies"}${missing ? ` · ${missing} not on file with MHP` : ""}</span></td>
+                  <td><span class="mhp-caret">▸</span> <strong>${num ? `${escapeHtml(num)} · ` : ""}${escapeHtml(cat)}</strong> <span class="muted-small">${list.length} subcategor${list.length === 1 ? "y" : "ies"}${missing ? ` · ${missing} not on file with MHP` : ""}</span></td>
                   <td class="num"><span class="mhp-chip ${scoreClass(mhpTop)}">${mhpTop || "–"}</span></td>
                   <td>${tTop ? `${fmtScore(tTop.score)} · ${escapeHtml(tTop.beer_name || "No name")}` : '<span class="muted-small">–</span>'}</td>
                 </tr>
-                ${rows.map(({ st, t, diff, search }) => `<tr class="mhp-style-row${diff ? " mhp-diff" : ""}" data-search="${escapeHtml(search)}">
-                  <td class="mhp-sub"><strong>${escapeHtml(st.code)}</strong> ${escapeHtml(st.style)}</td>
-                  <td class="num"><span class="mhp-chip ${scoreClass(st.score)}">${st.score || "–"}</span></td>
-                  <td>${t ? `${fmtScore(t.score)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>` : '<span class="muted-small">–</span>'}</td>
-                </tr>`).join("")}
+                ${rows.map((r) => r.html).join("")}
               </tbody>`;
             }).join("")}
           </table></div>
@@ -2077,6 +2098,12 @@
       row.addEventListener("click", toggle);
       row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
     }
+    const sortSel = els.mainContent.querySelector(".mhp-style-sort");
+    if (sortSel) sortSel.addEventListener("change", () => {
+      mhpStylesSort = sortSel.value === "score" ? "score" : "category";
+      try { localStorage.setItem("hb_mhp_sort", JSON.stringify(mhpStylesSort)); } catch {}
+      renderMhpView();
+    });
     const filter = els.mainContent.querySelector(".mhp-style-filter");
     if (filter) {
       filter.addEventListener("input", () => {
