@@ -1965,7 +1965,7 @@
     els.mainContent.innerHTML = `
       <div class="results-wrap mhp">
         <section class="results-panel">
-          <h3>Where I'm at</h3>
+          <h3>Where I'm at <a class="field-link" href="https://www.masterhomebrewerprogram.com/mhp-lifetime-rankings/submit-a-scoresheetstar" target="_blank" rel="noopener">Submit a score sheet to MHP ↗</a></h3>
           <section class="summary-grid results-tiles">
             <article class="stat-card"><div class="stat-label">Rank</div><div class="stat-value mhp-rank">${escapeHtml(d.rank || "—")}</div>
               <div class="stat-sub">Member #${escapeHtml(d.member_number || "—")}${d.good_thru ? ` · good through ${escapeHtml(formatDate(d.good_thru))}` : ""}</div></article>

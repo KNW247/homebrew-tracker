@@ -1527,3 +1527,7 @@ tr.is-archived td:last-child { opacity: 1; }
 .mhp-chip.s30 { background: var(--purple-soft); color: var(--purple); }
 .mhp-chip.s21 { background: var(--warn-soft); color: var(--warn); }
 .mhp-chip.s0 { background: var(--bg-muted); color: var(--text-muted); }
+
+/* Small outside links next to a field label or heading (BJCP judge record, MHP submit). */
+.field-link { font-size: 0.8rem; font-weight: 500; margin-left: 8px; color: var(--accent, #e8912d); text-decoration: none; }
+.field-link:hover { text-decoration: underline; }
