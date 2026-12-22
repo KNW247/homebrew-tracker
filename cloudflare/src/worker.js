@@ -14,6 +14,7 @@ import { loadFullState, settingsFrom } from "./state.js";
 import { renderGuide } from "./guide.js";
 import { handleWrite, writePathMatches } from "./writes.js";
 import { exportCsv, exportJson } from "./exports.js";
+import { runBackup } from "./backup.js";
 import { deleteScoreSheet, getScoreSheet, uploadScoreSheets } from "./sheets.js";
 import { HttpError } from "./writes.js";
 import scoreSheetsTool from "./tools/score-sheets.html";
@@ -163,5 +164,9 @@ export default {
       console.error(err);
       return withCacheHeaders(detail(500, "Internal Server Error"), path);
     }
+  },
+  // Nightly backup to R2 (cron in wrangler.jsonc).
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runBackup(env).then((r) => console.log("backup", JSON.stringify(r))));
   },
 };
