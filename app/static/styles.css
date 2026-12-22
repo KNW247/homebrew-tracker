@@ -1519,8 +1519,6 @@ tr.is-archived td:last-child { opacity: 1; }
 .mhp-stars li { margin: 4px 0; }
 .mhp-styles summary { cursor: pointer; list-style: revert; }
 .mhp-styles summary h3 { display: inline; }
-.mhp-cat { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
-.mhp-cat-name { width: 220px; font-size: 0.8rem; color: var(--text-muted); }
 .mhp-chip { font-size: 0.75rem; padding: 2px 7px; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .mhp-chip.s43 { background: var(--success-soft); color: var(--success); font-weight: 700; }
 .mhp-chip.s38 { background: var(--info-soft); color: var(--info); }
@@ -1531,3 +1529,17 @@ tr.is-archived td:last-child { opacity: 1; }
 /* Outside links next to a field label or heading (BJCP judge record, MHP submit), styled like the comp cards' Website link. */
 .field-link, .field-link:link, .field-link:visited { margin-left: 8px; color: var(--accent); text-decoration: none; }
 .field-link:hover { text-decoration: underline; }
+
+/* MHP: best score per subcategory, MHP's number beside the tracker's. */
+.mhp-style-filter { width: 100%; max-width: 460px; margin: 4px 0 10px; }
+.mhp-style-table td, .mhp-style-table th { padding: 6px 10px; }
+.mhp-style-table .num { text-align: center; width: 90px; }
+.mhp-diff td, .mhp-diff-key { background: var(--warn-soft); }
+.mhp-diff-key { padding: 0 4px; border-radius: 4px; }
+.mhp-cat-row { cursor: pointer; }
+.mhp-cat-row:hover td { background: var(--bg-muted); }
+.mhp-caret { display: inline-block; transition: transform 0.15s; color: var(--text-muted); }
+.mhp-cat.open .mhp-caret, .mhp-style-table.searching .mhp-caret { transform: rotate(90deg); }
+.mhp-cat:not(.open) .mhp-style-row { display: none; }
+.mhp-style-table.searching .mhp-cat .mhp-style-row:not([hidden]) { display: table-row; }
+.mhp-sub { padding-left: 34px !important; }

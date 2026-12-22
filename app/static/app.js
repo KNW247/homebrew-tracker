@@ -1898,6 +1898,8 @@
     }
   }
 
+  let mhpStylesOpen = false;
+  const mhpOpenCats = new Set();
   async function loadMhp(refresh = false) {
     state.mhpLoading = true;
     try {
@@ -1956,6 +1958,22 @@
     const counts = d.score_counts || { thresholds: [], rows: [] };
     const awards = [...(d.awards || [])].sort((a, b) => (b.count / b.target) - (a.count / a.target));
     const scoreClass = (v) => (v >= 43 ? "s43" : v >= 38 ? "s38" : v >= 30 ? "s30" : v >= 21 ? "s21" : "s0");
+    // Best tracker score per subcategory code ("34B"), to set beside the MHP's own number.
+    const trackerBest = new Map();
+    for (const r of (state.metrics && state.metrics.results) || []) {
+      const m = /^\s*([A-Za-z]?\d+[A-Za-z])\b/.exec(r.bjcp_style || "");
+      if (!m || r.score === null || r.score === undefined || r.score === "") continue;
+      const code = m[1].toUpperCase();
+      const cur = trackerBest.get(code);
+      if (!cur || Number(r.score) > Number(cur.score)) trackerBest.set(code, r);
+    }
+    const trackerFor = (st) => {
+      const t = trackerBest.get(String(st.code).toUpperCase());
+      if (!t || /^\d/.test(st.code)) return t;
+      // Mead and cider codes were renumbered between guideline editions, so the names must agree too.
+      const word = String(st.style || "").toLowerCase().split(/\s+/)[0];
+      return word && (t.bjcp_style || "").toLowerCase().includes(word) ? t : undefined;
+    };
     const byCat = new Map();
     for (const st of d.styles || []) {
       if (!byCat.has(st.category)) byCat.set(st.category, []);
@@ -2005,10 +2023,36 @@
         ${(d.star_details || []).length ? `<section class="results-panel"><h3>Stars earned</h3>
           <ul class="mhp-stars">${d.star_details.map((s) => `<li><strong>${escapeHtml(s.type)}</strong> · ${escapeHtml(s.for)}${s.details ? `<div class="muted-small">${escapeHtml(s.details)}</div>` : ""}</li>`).join("")}</ul></section>` : ""}
 
-        <details class="results-panel mhp-styles"><summary><h3>Best score in every subcategory</h3></summary>
-          <p class="muted-small">43+ · 38+ · 30+ · 21+ · none yet</p>
-          ${[...byCat.entries()].map(([cat, list]) => `<div class="mhp-cat"><span class="mhp-cat-name">${escapeHtml(cat)}</span>
-            ${list.map((st) => `<span class="mhp-chip ${scoreClass(st.score)}" title="${escapeHtml(st.style)}">${escapeHtml(st.code)} ${st.score || "–"}</span>`).join("")}</div>`).join("")}
+        <details class="results-panel mhp-styles"${mhpStylesOpen ? " open" : ""}><summary><h3>Best score in every subcategory</h3></summary>
+          <p class="muted-small">MHP best is the score the MHP has on file from the sheets you submitted. Tracker best is your highest final score in this app for the same subcategory. <span class="mhp-diff-key">Highlighted</span>: scored in the tracker, but nothing on file with the MHP yet.</p>
+          <input class="input mhp-style-filter" type="search" placeholder="Search a style, code or beer (e.g. 34B, pils, WC Pilz)" aria-label="Search subcategories" />
+          <div class="entries-table-wrap"><table class="entries-table mhp-style-table">
+            <thead><tr><th>Category / subcategory</th><th class="num">MHP best</th><th>Tracker best</th></tr></thead>
+            ${[...byCat.entries()].map(([cat, list]) => {
+              const rows = list.map((st) => {
+                const t = trackerFor(st);
+                const diff = t ? !Number(st.score) && Number(t.score) > 0 : false;
+                const search = [st.code, st.style, cat, t ? t.beer_name : "", t ? t.competition_name : ""].join(" ").toLowerCase();
+                return { st, t, diff, search };
+              });
+              const mhpTop = Math.max(0, ...list.map((st) => Number(st.score) || 0));
+              const tTop = rows.map((r) => r.t).filter(Boolean).sort((a, b) => Number(b.score) - Number(a.score))[0];
+              const missing = rows.filter((r) => r.diff).length;
+              const open = mhpOpenCats.has(cat);
+              return `<tbody class="mhp-cat${open ? " open" : ""}" data-cat="${escapeHtml(cat)}">
+                <tr class="mhp-cat-row" tabindex="0" role="button" aria-expanded="${open}">
+                  <td><span class="mhp-caret">▸</span> <strong>${escapeHtml(cat)}</strong> <span class="muted-small">${list.length} subcategor${list.length === 1 ? "y" : "ies"}${missing ? ` · ${missing} not on file with MHP` : ""}</span></td>
+                  <td class="num"><span class="mhp-chip ${scoreClass(mhpTop)}">${mhpTop || "–"}</span></td>
+                  <td>${tTop ? `${fmtScore(tTop.score)} · ${escapeHtml(tTop.beer_name || "No name")}` : '<span class="muted-small">–</span>'}</td>
+                </tr>
+                ${rows.map(({ st, t, diff, search }) => `<tr class="mhp-style-row${diff ? " mhp-diff" : ""}" data-search="${escapeHtml(search)}">
+                  <td class="mhp-sub"><strong>${escapeHtml(st.code)}</strong> ${escapeHtml(st.style)}</td>
+                  <td class="num"><span class="mhp-chip ${scoreClass(st.score)}">${st.score || "–"}</span></td>
+                  <td>${t ? `${fmtScore(t.score)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>` : '<span class="muted-small">–</span>'}</td>
+                </tr>`).join("")}
+              </tbody>`;
+            }).join("")}
+          </table></div>
         </details>
 
         <p class="muted-small">From your MHP file${d.fetched_at ? `, read ${escapeHtml(new Date(d.fetched_at).toLocaleString())}` : ""}.
@@ -2020,6 +2064,35 @@
   }
 
   function wireMhp() {
+    const details = els.mainContent.querySelector(".mhp-styles");
+    if (details) details.addEventListener("toggle", () => { mhpStylesOpen = details.open; });
+    for (const row of els.mainContent.querySelectorAll(".mhp-cat-row")) {
+      const toggle = () => {
+        const body = row.closest(".mhp-cat");
+        const open = body.classList.toggle("open");
+        row.setAttribute("aria-expanded", String(open));
+        if (open) mhpOpenCats.add(body.dataset.cat); else mhpOpenCats.delete(body.dataset.cat);
+      };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    }
+    const filter = els.mainContent.querySelector(".mhp-style-filter");
+    if (filter) {
+      filter.addEventListener("input", () => {
+        const q = filter.value.trim().toLowerCase();
+        const table = els.mainContent.querySelector(".mhp-style-table");
+        table.classList.toggle("searching", !!q);
+        for (const body of table.querySelectorAll(".mhp-cat")) {
+          let any = false;
+          for (const tr of body.querySelectorAll(".mhp-style-row")) {
+            const match = !q || tr.dataset.search.includes(q) || body.dataset.cat.toLowerCase().includes(q);
+            tr.hidden = !match;
+            if (match) any = true;
+          }
+          body.hidden = !!q && !any;
+        }
+      });
+    }
     for (const btn of els.mainContent.querySelectorAll("[data-mhp=refresh]")) {
       btn.addEventListener("click", () => { state.mhp = null; renderMhpView(); loadMhp(true); });
     }
