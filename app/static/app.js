@@ -1960,20 +1960,33 @@
     const awards = [...(d.awards || [])].sort((a, b) => (b.count / b.target) - (a.count / a.target));
     const scoreClass = (v) => (v >= 43 ? "s43" : v >= 38 ? "s38" : v >= 30 ? "s30" : v >= 21 ? "s21" : "s0");
     // Best tracker score per subcategory code ("34B"), to set beside the MHP's own number.
-    const trackerBest = new Map();
+    // Scored tracker entries with their style code ("21B", "21B2", "M4A") and style name.
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const scored = [];
     for (const r of (state.metrics && state.metrics.results) || []) {
-      const m = /^\s*([A-Za-z]?\d+[A-Za-z])\b/.exec(r.bjcp_style || "");
+      const m = /^\s*([A-Za-z]?\d+[A-Za-z]\d?)\b\s*(.*)$/.exec(r.bjcp_style || "");
       if (!m || r.score === null || r.score === undefined || r.score === "") continue;
-      const code = m[1].toUpperCase();
-      const cur = trackerBest.get(code);
-      if (!cur || Number(r.score) > Number(cur.score)) trackerBest.set(code, r);
+      scored.push({ r, code: m[1].toUpperCase(), name: norm(m[2]) });
     }
+    // Best tracker entry for an MHP subcategory. Matches on the code; a numbered sub-style
+    // ("21B2 Specialty IPA - Black") also matches its base code when the name agrees
+    // ("21B Specialty IPA- Black"); mead and cider codes were renumbered between guideline
+    // editions, so there the names must agree too; and an exact style name counts on its own
+    // (a "27X Pre-Prohibition Porter" entry matches 27G).
     const trackerFor = (st) => {
-      const t = trackerBest.get(String(st.code).toUpperCase());
-      if (!t || /^\d/.test(st.code)) return t;
-      // Mead and cider codes were renumbered between guideline editions, so the names must agree too.
-      const word = String(st.style || "").toLowerCase().split(/\s+/)[0];
-      return word && (t.bjcp_style || "").toLowerCase().includes(word) ? t : undefined;
+      const code = String(st.code || "").toUpperCase();
+      const name = norm(st.style);
+      const words = name.split(" ").filter(Boolean);
+      const sub = /^(\d+[A-Z])\d$/.exec(code);
+      const lastWord = words[words.length - 1] || "";
+      const hits = scored.filter((x) => {
+        if (x.name && x.name === name) return true;
+        if (x.code === code) return /^\d/.test(code) || (words[0] && x.name.includes(words[0]));
+        if (sub && x.code === sub[1]) return lastWord && x.name.split(" ").includes(lastWord);
+        return false;
+      });
+      hits.sort((a, b) => Number(b.r.score) - Number(a.r.score));
+      return hits.length ? hits[0].r : undefined;
     };
     // Category number from its subcategory codes: "34B" -> "34", "M1A" -> "M1", "X5" -> "X".
     const catNumber = (list) => {
