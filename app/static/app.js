@@ -2008,9 +2008,10 @@
         </section>` : ""}
 
         <section class="results-panel">
-          <h3>Score sheets by minimum score</h3>
+          <h3>Styles reached at each score</h3>
+          <p class="muted-small">How many subcategories (or, on the Categories row, categories) have a best score at or above each level.</p>
           <div class="entries-table-wrap"><table class="entries-table"><thead><tr><th></th>${counts.thresholds.map((t) => `<th>${escapeHtml(t)}</th>`).join("")}</tr></thead>
-          <tbody>${counts.rows.map((r) => `<tr><td>${escapeHtml(r.label.replace(/ with min score/i, ""))}</td>${r.values.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <tbody>${counts.rows.map((r) => `<tr><td>${escapeHtml(r.label.replace(/ with min score/i, "").replace(/^All Subcats$/i, "All subcategories"))}</td>${r.values.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
         </section>
 
         <section class="results-panel">
