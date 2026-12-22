@@ -1639,15 +1639,11 @@
     };
     const tallies = new Map([...groups.keys()].map((k) => [k, tallyResults(groups.get(k))]));
     const byName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
-    const byRate = (a, b) => {
-      const ta = tallies.get(a), tb = tallies.get(b);
-      return (tb.rate || 0) - (ta.rate || 0) || tb.placed - ta.placed || tb.wins - ta.wins || byName(a, b);
-    };
     const byBest = (a, b) => {
       const ta = tallies.get(a), tb = tallies.get(b);
       return (tb.best || 0) - (ta.best || 0) || (tb.avg || 0) - (ta.avg || 0) || tb.wins - ta.wins || byName(a, b);
     };
-    const rankSort = opts.rankPicker ? { rate: byRate, best: byBest }[resultsRank] : null;
+    const rankSort = opts.rankPicker && resultsRank === "best" ? byBest : null;
     const allKeys = [...groups.keys()].sort(rankSort || opts.sort || byWins);
     const keys = allKeys.slice(0, opts.limit || Infinity);
     const label = opts.label || ((k) => k);
@@ -1778,9 +1774,9 @@
   const RESULTS_LIMITS = [[10, "Top 10"], [20, "Top 20"], [0, "All"]];
   let resultsLimit = Number(loadStored(RESULTS_LIMIT_KEY, 10));
   if (!RESULTS_LIMITS.some(([n]) => n === resultsLimit)) resultsLimit = 10;
-  // How the Results by beer table is ranked: most medals, best placing rate, or best score.
+  // How the Results by beer table is ranked: most medals or best score.
   const RESULTS_RANK_KEY = "hb_results_rank";
-  const RESULTS_RANKS = [["medals", "Most medals"], ["rate", "Placing rate"], ["best", "Best score"]];
+  const RESULTS_RANKS = [["medals", "Most medals"], ["best", "Best score"]];
   let resultsRank = loadStored(RESULTS_RANK_KEY, "medals");
   if (!RESULTS_RANKS.some(([k]) => k === resultsRank)) resultsRank = "medals";
 
