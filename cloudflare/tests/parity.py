@@ -213,10 +213,13 @@ def random_sql(seed: int = 7, comps: int = 40, beers: int = 35) -> str:
                 f"{q(rnd.choice(places))}, {q(rnd.choice(['None'] * 6 + ['1st', '2nd', 'HM 1st']))} FROM beers WHERE id = {b};")
             for _ in range(rnd.choice([0, 0, 1, 2, 3])):
                 vals = [rnd.choice([None, round(rnd.uniform(0, mx) * 4) / 4]) for mx in (12, 3, 20, 5, 10)]
+                if rnd.random() < 0.4:  # a sheet kept as one total, sections blank
+                    vals = [None] * 5
+                total = rnd.choice([None, 36, 40.5, 27, 44])
                 sql.append(
                     "INSERT INTO judge_scores (entry_id, judge_name, aroma, appearance, flavor, mouthfeel, "
-                    f"overall, created_at) VALUES ({entry_id}, 'J', {', '.join(q(v) for v in vals)}, "
-                    "'2026-01-01T00:00:00+00:00');")
+                    f"overall, total, created_at) VALUES ({entry_id}, 'J', {', '.join(q(v) for v in vals)}, "
+                    f"{q(total)}, '2026-01-01T00:00:00+00:00');")
     sql.append("INSERT INTO app_settings (key, value) VALUES ('profile', '{\"name\": \"Fuzz\", \"extra\": 1}');")
     return "\n".join(sql) + "\n"
 
@@ -338,6 +341,13 @@ def write_steps(has_data: bool):
         ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_id": 999999}),
         ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x",
                                              "judge_scores": [{"aroma": 13}]}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "Totals Only",
+                                             "judge_scores": [{"total": "36"}, {"judge_name": "T", "total": 40.5},
+                                                              {"total": ""}, {"aroma": 9, "total": 12}]}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x",
+                                             "judge_scores": [{"total": 51}]}),
+        ("POST", "/api/entries", lambda i: {"competition_id": i["comp"], "beer_name": "x",
+                                             "judge_scores": [{"total": "abc"}]}),
         ("PUT", lambda i: f"/api/entries/{i['entry']}", lambda i: {"competition_id": i["comp"], "beer_id": i["beer"],
                                                                     "entry_status": "Judged", "award": "BOS",
                                                                     "score": 41, "judge_scores": []}),

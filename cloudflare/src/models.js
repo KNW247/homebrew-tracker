@@ -101,6 +101,7 @@ const sectionScore = (max) => ({ type: "float", nullable: true, default: null, m
 export const JudgeScorePayload = {
   judge_name: text(100),
   ...Object.fromEntries(Object.entries(SCORE_SECTIONS).map(([k, max]) => [k, sectionScore(max)])),
+  total: sectionScore(50),
 };
 
 export const BeerPayload = {

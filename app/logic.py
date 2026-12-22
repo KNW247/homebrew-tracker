@@ -245,9 +245,12 @@ def competition_archive_state(comp: dict[str, Any], entries: list[dict[str, Any]
 
 
 def judge_sheet_total(sheet: dict[str, Any]) -> float | None:
+    """A judge's total: the sum of the sections entered, or, with no sections, the total
+    typed in on its own (sheets kept as one number per judge)."""
     values = [sheet.get(k) for k in SCORE_SECTIONS]
     if all(v is None for v in values):
-        return None
+        total = sheet.get("total")
+        return None if total is None else float(total)
     return float(sum(float(v) for v in values if v is not None))
 
 

@@ -140,9 +140,13 @@ export function competitionArchiveState(comp, entries, today) {
   return { archived: false, archive_reason: "" };
 }
 
+// judge_sheet_total() in app/logic.py: the sum of the sections entered, or, with no
+// sections, the total typed in on its own.
 export function judgeSheetTotal(sheet) {
   const values = Object.keys(SCORE_SECTIONS).map((k) => sheet[k]);
-  if (values.every((v) => v === null || v === undefined)) return null;
+  if (values.every((v) => v === null || v === undefined)) {
+    return sheet.total === null || sheet.total === undefined ? null : Number(sheet.total);
+  }
   return sum(values.filter((v) => v !== null && v !== undefined).map(Number));
 }
 

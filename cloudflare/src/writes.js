@@ -153,10 +153,10 @@ function replaceJudgeScoresStmts(db, entryRef, sheets, now) {
     stmts.push(
       db
         .prepare(
-          "INSERT INTO judge_scores (entry_id, judge_name, aroma, appearance, flavor, mouthfeel, overall, created_at) " +
-            `VALUES (${idSql(entryRef)}, ?, ?, ?, ?, ?, ?, ?)`,
+          "INSERT INTO judge_scores (entry_id, judge_name, aroma, appearance, flavor, mouthfeel, overall, total, created_at) " +
+            `VALUES (${idSql(entryRef)}, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(...idArgs(entryRef), (s.judge_name || "").trim(), s.aroma ?? null, s.appearance ?? null, s.flavor ?? null, s.mouthfeel ?? null, s.overall ?? null, now),
+        .bind(...idArgs(entryRef), (s.judge_name || "").trim(), s.aroma ?? null, s.appearance ?? null, s.flavor ?? null, s.mouthfeel ?? null, s.overall ?? null, s.total ?? null, now),
     );
   }
   return stmts;

@@ -198,13 +198,16 @@ class JudgeScorePayload(BaseModel):
     flavor: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["flavor"])
     mouthfeel: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["mouthfeel"])
     overall: float | None = Field(default=None, ge=0, le=SCORE_SECTIONS["overall"])
+    # The judge's total on its own, for a sheet kept without the sections. When sections are
+    # given they decide the total instead.
+    total: float | None = Field(default=None, ge=0, le=50)
 
     @field_validator("judge_name", mode="before")
     @classmethod
     def _strip_text(cls, value: Any) -> str:
         return "" if value is None else str(value).strip()
 
-    @field_validator("aroma", "appearance", "flavor", "mouthfeel", "overall", mode="before")
+    @field_validator("aroma", "appearance", "flavor", "mouthfeel", "overall", "total", mode="before")
     @classmethod
     def _blank_number(cls, value: Any) -> Any:
         return _blank_to_none(value)

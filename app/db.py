@@ -122,6 +122,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("competitions", "judging", "INTEGER NOT NULL DEFAULT 0"),
     ("competitions", "judging_only", "INTEGER NOT NULL DEFAULT 0"),
     ("competitions", "my_judging_dates", "TEXT NOT NULL DEFAULT ''"),
+    # A judge's total typed in on its own, for sheets kept without the section breakdown.
+    # The sections, when there are any, still decide the total (logic.judge_sheet_total).
+    ("judge_scores", "total", "REAL"),
 )
 
 # Category place and Best of Show place each take one of these.
@@ -779,10 +782,10 @@ def replace_judge_scores(conn: sqlite3.Connection, entry_id: int, sheets: list[d
     for sheet in sheets:
         conn.execute(
             "INSERT INTO judge_scores (entry_id, judge_name, aroma, appearance, flavor, mouthfeel, "
-            "overall, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "overall, total, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (entry_id, (sheet.get("judge_name") or "").strip(), sheet.get("aroma"),
              sheet.get("appearance"), sheet.get("flavor"), sheet.get("mouthfeel"),
-             sheet.get("overall"), now),
+             sheet.get("overall"), sheet.get("total"), now),
         )
 
 
