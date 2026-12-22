@@ -1547,3 +1547,4 @@ tr.is-archived td:last-child { opacity: 1; }
 .mhp-style-table.searching .mhp-cat .mhp-style-row:not([hidden]) { display: table-row; }
 .mhp-sub { padding-left: 34px !important; }
 .mhp-sheet-link { margin-left: 6px; color: var(--accent); white-space: nowrap; }
+.results-rank { margin: 0 0 10px; }

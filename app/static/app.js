@@ -1637,7 +1637,18 @@
       const tb = tallyResults(groups.get(b));
       return tb.wins - ta.wins || tb.placed - ta.placed || (tb.avg || 0) - (ta.avg || 0) || String(a).localeCompare(String(b), undefined, { numeric: true });
     };
-    const allKeys = [...groups.keys()].sort(opts.sort || byWins);
+    const tallies = new Map([...groups.keys()].map((k) => [k, tallyResults(groups.get(k))]));
+    const byName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+    const byRate = (a, b) => {
+      const ta = tallies.get(a), tb = tallies.get(b);
+      return (tb.rate || 0) - (ta.rate || 0) || tb.placed - ta.placed || tb.wins - ta.wins || byName(a, b);
+    };
+    const byBest = (a, b) => {
+      const ta = tallies.get(a), tb = tallies.get(b);
+      return (tb.best || 0) - (ta.best || 0) || (tb.avg || 0) - (ta.avg || 0) || tb.wins - ta.wins || byName(a, b);
+    };
+    const rankSort = opts.rankPicker ? { rate: byRate, best: byBest }[resultsRank] : null;
+    const allKeys = [...groups.keys()].sort(rankSort || opts.sort || byWins);
     const keys = allKeys.slice(0, opts.limit || Infinity);
     const label = opts.label || ((k) => k);
     const extraHead = opts.styleCols ? '<th title="Styles placed in, of styles entered">Styles</th><th title="BJCP categories placed in, of categories entered">Categories</th>' : "";
@@ -1651,6 +1662,10 @@
     return `
       <section class="results-panel">
         <h3>${escapeHtml(title)}${opts.note ? ` <span class="muted-small">${escapeHtml(opts.note)}</span>` : ""}${shownOf(keys.length, allKeys.length)}</h3>
+        ${opts.rankPicker ? `<label class="breakdown-picker results-rank"><span>Rank by</span>
+          <select class="input" data-action="results-rank" aria-label="Rank by">
+            ${RESULTS_RANKS.map(([k, l]) => `<option value="${k}"${k === resultsRank ? " selected" : ""}>${l}</option>`).join("")}
+          </select></label>` : ""}
         <div class="entries-table-wrap">
           <table class="entries-table compact">
             <thead><tr><th>${escapeHtml(keyLabel)}</th>${opts.noComps ? "" : "<th>Comps</th>"}<th>Judged</th><th>1st</th><th>2nd</th><th>3rd</th><th>HM</th>
@@ -1763,6 +1778,11 @@
   const RESULTS_LIMITS = [[10, "Top 10"], [20, "Top 20"], [0, "All"]];
   let resultsLimit = Number(loadStored(RESULTS_LIMIT_KEY, 10));
   if (!RESULTS_LIMITS.some(([n]) => n === resultsLimit)) resultsLimit = 10;
+  // How the Results by beer table is ranked: most medals, best placing rate, or best score.
+  const RESULTS_RANK_KEY = "hb_results_rank";
+  const RESULTS_RANKS = [["medals", "Most medals"], ["rate", "Placing rate"], ["best", "Best score"]];
+  let resultsRank = loadStored(RESULTS_RANK_KEY, "medals");
+  if (!RESULTS_RANKS.some(([k]) => k === resultsRank)) resultsRank = "medals";
 
   // "(showing 10 of 70)" when a table is cut short, or "(70)" when it shows everything.
   function shownOf(shown, total) {
@@ -1790,7 +1810,7 @@
       ? {
           competition: () => renderByCompetition(results, limit),
           state: () => renderTallyTable("Results by state", results, stateOf, "State", { label: (k) => escapeHtml(k), total: true, limit }),
-          beer: () => renderTallyTable("Results by beer", results, (r) => r.beer_name || "No name", "Beer", { label: (k) => escapeHtml(k), note: "(all batches of a beer together)", limit }),
+          beer: () => renderTallyTable("Results by beer", results, (r) => r.beer_name || "No name", "Beer", { label: (k) => escapeHtml(k), note: "(all batches of a beer together)", limit, rankPicker: true }),
           style: () => renderTallyTable("Results by style", results, styleName, "Style", { label: (k) => escapeHtml(k), limit }),
           category: () => renderTallyTable("Results by category", results, (r) => styleCategory(r.bjcp_style) || "None", "Category", { label: catLabel, note: "(BJCP category, with each style under it)", limit, subKeyFn: styleName }),
           batches: () => {
@@ -3446,6 +3466,13 @@
       if (yearSelect) {
         resultsYear = yearSelect.value;
         saveStored(RESULTS_YEAR_KEY, resultsYear);
+        renderAll();
+        return;
+      }
+      const rankSelect = e.target.closest('select[data-action="results-rank"]');
+      if (rankSelect) {
+        resultsRank = rankSelect.value;
+        saveStored(RESULTS_RANK_KEY, resultsRank);
         renderAll();
         return;
       }
