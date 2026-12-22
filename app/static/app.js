@@ -1993,6 +1993,12 @@
       const m = /^([A-Za-z]?\d+|X)/i.exec(String((list[0] || {}).code || ""));
       return m ? m[1].toUpperCase() : "";
     };
+    // Score sheet buttons for a tracker entry, opening the same preview as the entry's own chips.
+    const sheetLinks = (r) => {
+      const entry = state.entries.find((e) => Number(e.id) === Number(r.entry_id));
+      const sheets = (entry && entry.score_sheets) || [];
+      return sheets.map((sh, i) => ` <button type="button" class="link-btn mhp-sheet-link" data-action="preview-sheet" data-sheet-id="${sh.id}" title="${escapeHtml(sh.original_filename)}">📄 Sheet${sheets.length > 1 ? ` ${i + 1}` : ""}</button>`).join("");
+    };
     const styleRow = (st, cat, showCat) => {
       const t = trackerFor(st);
       const diff = t ? !Number(st.score) && Number(t.score) > 0 : false;
@@ -2000,7 +2006,7 @@
       const html = `<tr class="mhp-style-row${diff ? " mhp-diff" : ""}" data-search="${escapeHtml(search)}">
         <td class="${showCat ? "" : "mhp-sub"}"><strong>${escapeHtml(st.code)}</strong> ${escapeHtml(st.style)}${showCat ? ` <span class="muted-small">${escapeHtml(cat)}</span>` : ""}</td>
         <td class="num"><span class="mhp-chip ${scoreClass(st.score)}">${st.score || "–"}</span></td>
-        <td>${t ? `${fmtScore(t.score)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>` : '<span class="muted-small">–</span>'}</td>
+        <td>${t ? `${fmtScore(t.score)} · ${escapeHtml(t.beer_name || "No name")} <span class="muted-small">${escapeHtml(t.competition_name || "")}</span>${sheetLinks(t)}` : '<span class="muted-small">–</span>'}</td>
       </tr>`;
       return { st, t, diff, html, mhp: Number(st.score) || 0, tracker: t ? Number(t.score) || 0 : 0 };
     };
